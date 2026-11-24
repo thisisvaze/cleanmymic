@@ -95,6 +95,8 @@ python3 mac/installer/verify.py
 ./mac/live.sh models/CleanMyMicStudio.mlpackage --check-bypass
 ```
 
+With the app installed and running, `swift mac/micgap.swift` times how long the virtual microphone stays silent after an app opens it.
+
 ## License
 
 Original code is [MIT licensed](LICENSE). The virtual audio driver builds from [BlackHole](https://github.com/ExistentialAudio/BlackHole) (GPL-3.0) and `model/dfn3.py` adapts layers from [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
