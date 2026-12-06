@@ -191,3 +191,142 @@ import Testing
     #expect(outputDelay(micTransport: kAudioDeviceTransportTypeUSB) == 0)
     #expect(outputDelay(micTransport: nil) == 0)
 }
+
+@Test func nonBluetoothFallbackPrefersWiredOverBuiltInOverContinuity() {
+    let airpods = AudioDevice(id: 1, uid: "airpods", name: "AirPods Pro", inputs: true, outputs: false,
+                              transport: kAudioDeviceTransportTypeBluetooth)
+    let bleHeadset = AudioDevice(id: 2, uid: "ble", name: "BLE Headset", inputs: true, outputs: false,
+                                 transport: kAudioDeviceTransportTypeBluetoothLE)
+    let iphone = AudioDevice(id: 3, uid: "iphone", name: "iPhone Microphone", inputs: true, outputs: false,
+                             transport: kAudioDeviceTransportTypeContinuityCaptureWireless)
+    let macMic = AudioDevice(id: 4, uid: "mac", name: "MacBook Pro Microphone", inputs: true, outputs: false,
+                             transport: kAudioDeviceTransportTypeBuiltIn)
+    let studioDisplay = AudioDevice(id: 5, uid: "xdr", name: "Studio Display XDR Microphone", inputs: true, outputs: false,
+                                    transport: kAudioDeviceTransportTypeUSB)
+    let virtual = AudioDevice(id: 6, uid: micUID, name: "CleanMyMic", inputs: true, outputs: false,
+                              transport: kAudioDeviceTransportTypeUSB)
+    let all = [virtual, airpods, bleHeadset, iphone, macMic, studioDisplay]
+
+    #expect(nonBluetoothMicrophoneSource([], in: all) == studioDisplay.id)
+    #expect(nonBluetoothMicrophoneSource(["airpods"], in: all) == studioDisplay.id)
+    #expect(nonBluetoothMicrophoneSource(["mac"], in: all) == macMic.id)
+    #expect(nonBluetoothMicrophoneSource([], in: [virtual, airpods, bleHeadset, iphone, macMic]) == macMic.id)
+    #expect(nonBluetoothMicrophoneSource([], in: [virtual, airpods, bleHeadset, iphone]) == iphone.id)
+    #expect(nonBluetoothMicrophoneSource([], in: [virtual, airpods, bleHeadset]) == nil)
+}
+
+@Test func avoidBluetoothDecisionsRespectOptInAndSystemOwnership() {
+    let mic = AudioDevice(id: 1, uid: micUID, name: "CleanMyMic", inputs: true, outputs: false,
+                          transport: kAudioDeviceTransportTypeUSB)
+    let cable = AudioDevice(id: 2, uid: cableUID, name: "Cable", inputs: false, outputs: true,
+                            transport: kAudioDeviceTransportTypeUSB)
+    let macMic = AudioDevice(id: 3, uid: "mac", name: "MacBook Pro Microphone", inputs: true, outputs: false,
+                             transport: kAudioDeviceTransportTypeBuiltIn)
+    let studio = AudioDevice(id: 4, uid: "xdr", name: "Studio Display XDR Microphone", inputs: true, outputs: false,
+                             transport: kAudioDeviceTransportTypeUSB)
+    let airpods = AudioDevice(id: 5, uid: "airpods", name: "AirPods Pro", inputs: true, outputs: false,
+                              transport: kAudioDeviceTransportTypeBluetooth)
+    let devices = [mic, cable, macMic, studio, airpods]
+
+    // Off by default: never touches Bluetooth input
+    #expect(SystemInputChange.decide(current: airpods, devices: devices, previousUID: nil,
+                                     enabled: false, allowClaim: false, avoidBluetoothInput: false) == .none)
+    // On: switches away from AirPods to wired external first, even when cleanup is off
+    #expect(SystemInputChange.decide(current: airpods, devices: devices, previousUID: nil,
+                                     enabled: false, allowClaim: false, leaveVirtualInput: true,
+                                     avoidBluetoothInput: true) == .avoidBluetooth(studio.id))
+    // On: never overrides a non-Bluetooth input (e.g. manual MacBook mic while docked)
+    #expect(SystemInputChange.decide(current: macMic, devices: devices, previousUID: nil,
+                                     enabled: false, allowClaim: false, avoidBluetoothInput: true) == .none)
+    // On: never switches when quitting or when only Bluetooth exists
+    #expect(SystemInputChange.decide(current: airpods, devices: devices, previousUID: nil,
+                                     enabled: false, allowClaim: false, avoidBluetoothInput: true, releasing: true) == .none)
+    #expect(SystemInputChange.decide(current: airpods, devices: [mic, cable, airpods], previousUID: nil,
+                                     enabled: false, allowClaim: false, avoidBluetoothInput: true) == .none)
+    // When CleanMyMic owns default input and AirPods connect, reclaim CleanMyMic instead of dropping ownership
+    #expect(SystemInputChange.decide(current: airpods, devices: devices, previousUID: "xdr",
+                                     enabled: true, allowClaim: false, avoidBluetoothInput: true) == .claim(mic.id, previousUID: "xdr"))
+    // Turning CleanMyMic off never restores AirPods when avoidBluetoothInput is enabled
+    #expect(SystemInputChange.decide(current: mic, devices: devices, previousUID: "airpods",
+                                     preferredInputUID: "airpods", enabled: false, allowClaim: false,
+                                     leaveVirtualInput: true, avoidBluetoothInput: true) == .restore(studio.id))
+}
+
+@MainActor @Test func avoidBluetoothSwitchesOnDockUndockAndRemembersLocalMic() {
+    let suite = "dev.vaze.CleanMyMic.tests." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: suite)!
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let mic = AudioDevice(id: 1, uid: micUID, name: "CleanMyMic", inputs: true, outputs: false,
+                          transport: kAudioDeviceTransportTypeUSB)
+    let cable = AudioDevice(id: 2, uid: cableUID, name: "Cable", inputs: false, outputs: true,
+                            transport: kAudioDeviceTransportTypeUSB)
+    let macMic = AudioDevice(id: 3, uid: "mac", name: "MacBook Pro Microphone", inputs: true, outputs: false,
+                             transport: kAudioDeviceTransportTypeBuiltIn)
+    let studio = AudioDevice(id: 4, uid: "xdr", name: "Studio Display XDR Microphone", inputs: true, outputs: false,
+                             transport: kAudioDeviceTransportTypeUSB)
+    let airpods = AudioDevice(id: 5, uid: "airpods", name: "AirPods Pro", inputs: true, outputs: false,
+                              transport: kAudioDeviceTransportTypeBluetooth)
+
+    var available = [mic, cable, macMic, studio, airpods]
+    var current = airpods.id
+    var writes: [AudioDeviceID] = []
+    let router = SystemInputRouting(defaults: prefs, devices: { available },
+                                    current: { current }, select: { writes.append($0); current = $0 })
+
+    // Default off: AirPods stay default
+    router.update(cleanupOn: true)
+    #expect(writes.isEmpty && current == airpods.id)
+
+    // Enable: immediately switches away from AirPods to Studio Display XDR
+    router.setAvoidBluetoothInput(true, cleanupOn: true)
+    #expect(writes == [studio.id] && current == studio.id)
+
+    // Undock Studio Display XDR -> macOS falls back to AirPods -> immediately switches to MacBook Pro Mic
+    available = [mic, cable, macMic, airpods]
+    current = airpods.id
+    router.update(cleanupOn: false)  // still protects even with cleanup toggled off
+    #expect(writes == [studio.id, macMic.id] && current == macMic.id)
+
+    // Redock, manually pick MacBook Pro Mic, then AirPods reconnect -> remembers MacBook Pro Mic
+    available = [mic, cable, macMic, studio, airpods]
+    current = macMic.id
+    router.update(cleanupOn: true)
+    current = airpods.id
+    router.update(cleanupOn: true)
+    #expect(writes == [studio.id, macMic.id, macMic.id] && current == macMic.id)
+
+    // Turn off: user can now use AirPods mic freely
+    router.setAvoidBluetoothInput(false, cleanupOn: true)
+    current = airpods.id
+    router.update(cleanupOn: true)
+    #expect(writes == [studio.id, macMic.id, macMic.id] && current == airpods.id)
+}
+
+@MainActor @Test func avoidBluetoothHandlesPendingCoreAudioWriteAndVanishedTarget() {
+    let suite = "dev.vaze.CleanMyMic.tests." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: suite)!
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let macMic = AudioDevice(id: 3, uid: "mac", name: "MacBook Pro Microphone", inputs: true, outputs: false,
+                             transport: kAudioDeviceTransportTypeBuiltIn)
+    let studio = AudioDevice(id: 4, uid: "xdr", name: "Studio Display XDR Microphone", inputs: true, outputs: false,
+                             transport: kAudioDeviceTransportTypeUSB)
+    let airpods = AudioDevice(id: 5, uid: "airpods", name: "AirPods Pro", inputs: true, outputs: false,
+                              transport: kAudioDeviceTransportTypeBluetooth)
+
+    var available = [macMic, studio, airpods]
+    let current = airpods.id
+    var writes: [AudioDeviceID] = []
+    // Async CoreAudio mock: select does not update current immediately
+    let router = SystemInputRouting(defaults: prefs, devices: { available },
+                                    current: { current }, select: { writes.append($0) })
+
+    router.setAvoidBluetoothInput(true, cleanupOn: true)
+    #expect(writes == [studio.id])
+    // Duplicate CoreAudio callback before switch settles does not write again
+    router.update(cleanupOn: true)
+    #expect(writes == [studio.id])
+    // Target disappears before CoreAudio finishes switching -> immediately retries with MacBook Pro Mic
+    available = [macMic, airpods]
+    router.update(cleanupOn: true)
+    #expect(writes == [studio.id, macMic.id])
+}

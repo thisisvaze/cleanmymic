@@ -37,7 +37,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .navigationTitle((pane ?? .cleanup).rawValue)
         }
-        .frame(width: 600, height: 360)
+        .frame(width: 600, height: 440)
     }
 
     @ViewBuilder private var cleanup: some View {
@@ -46,6 +46,13 @@ struct SettingsView: View {
                 get: { controller.systemRouting.enabled }, set: { controller.setUseSystemInput($0) }))
         } footer: {
             Text("Apps using the system default get CleanMyMic while cleanup is on. Choosing another input in Sound settings turns this option off.")
+        }
+        Section {
+            Toggle("Keep Bluetooth headphones in high-quality audio", isOn: Binding(
+                get: { controller.systemRouting.avoidBluetoothInput },
+                set: { controller.setAvoidBluetoothInput($0) }))
+        } footer: {
+            Text("Switches the Mac’s default input away from AirPods and other Bluetooth headsets so music and calls stay in full stereo. Turn off when you want to use a Bluetooth mic.")
         }
         Section {
             LabeledContent("Strength") {

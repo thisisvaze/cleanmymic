@@ -9,6 +9,26 @@ nonisolated struct AudioDevice: Identifiable, Hashable, Sendable {
     let name: String
     let inputs: Bool, outputs: Bool
     var isVirtual = false  // software audio (Zoom's and Teams' devices, loopback cables), not a microphone
+    var transport: UInt32? = nil
+
+    var isBluetooth: Bool {
+        transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
+
+    var isBuiltIn: Bool { transport == kAudioDeviceTransportTypeBuiltIn }
+
+    /// Wired external audio (USB displays/mics, Thunderbolt interfaces, etc.), excluding Continuity Camera / AirPlay.
+    var isWiredExternal: Bool {
+        switch transport {
+        case kAudioDeviceTransportTypeUSB, kAudioDeviceTransportTypeThunderbolt,
+             kAudioDeviceTransportTypeFireWire, kAudioDeviceTransportTypePCI,
+             kAudioDeviceTransportTypeDisplayPort, kAudioDeviceTransportTypeHDMI,
+             kAudioDeviceTransportTypeAVB:
+            true
+        default:
+            false
+        }
+    }
 
     var isMicrophoneSource: Bool {
         inputs && !isVirtual && uid != micUID && uid != cableUID && !name.localizedCaseInsensitiveContains("BlackHole")
@@ -22,20 +42,46 @@ nonisolated let micUID = "CleanMyMic_UID", cableUID = "CleanMyMic_2_UID"
 nonisolated func microphoneSource(_ uids: [String?], in devices: [AudioDevice]) -> AudioDeviceID? {
     let real = devices.filter(\.isMicrophoneSource)
     for uid in uids { if let d = real.first(where: { $0.uid == uid }) { return d.id } }
-    return (real.first { isBuiltIn($0.id) } ?? real.first)?.id
+    return (real.first { $0.transport != nil ? $0.isBuiltIn : isBuiltIn($0.id) } ?? real.first)?.id
+}
+
+/// Best non-Bluetooth microphone: explicit preferences, then wired external (e.g. Studio Display / USB), then built-in.
+nonisolated func nonBluetoothMicrophoneSource(_ uids: [String?], in devices: [AudioDevice]) -> AudioDeviceID? {
+    let local = devices.filter { $0.isMicrophoneSource && !$0.isBluetooth }
+    for uid in uids where uid?.isEmpty == false {
+        if let d = local.first(where: { $0.uid == uid }) { return d.id }
+    }
+    return (local.first(where: \.isWiredExternal)
+        ?? local.first { $0.transport != nil ? $0.isBuiltIn : isBuiltIn($0.id) }
+        ?? local.first)?.id
 }
 
 nonisolated enum SystemInputChange: Equatable {
     case none, releaseOwnership
     case claim(AudioDeviceID, previousUID: String), restore(AudioDeviceID)
+    case avoidBluetooth(AudioDeviceID)
 
     static func decide(current: AudioDevice?, devices: [AudioDevice], previousUID: String?,
-                       preferredInputUID: String? = nil, enabled: Bool, allowClaim: Bool,
-                       leaveVirtualInput: Bool = false) -> Self {
+                       preferredInputUID: String? = nil, lastNonBluetoothUID: String? = nil,
+                       enabled: Bool, allowClaim: Bool, leaveVirtualInput: Bool = false,
+                       avoidBluetoothInput: Bool = false, releasing: Bool = false) -> Self {
         guard let current else { return .none }  // Core Audio may be between devices
         // Pick the best non-CleanMyMic input to hand back to macOS: explicit user choice in CleanMyMic (if connected),
         // then whatever macOS was using before CleanMyMic claimed it (even a third-party virtual input), then built-in.
         func restoreTarget() -> AudioDeviceID? {
+            if avoidBluetoothInput {
+                if let preferredInputUID, !preferredInputUID.isEmpty, preferredInputUID != micUID,
+                   let chosen = devices.first(where: { $0.uid == preferredInputUID && $0.isMicrophoneSource && !$0.isBluetooth }) {
+                    return chosen.id
+                }
+                if let previousUID,
+                   let original = devices.first(where: { $0.uid == previousUID && $0.inputs && $0.uid != micUID && !$0.isBluetooth }) {
+                    return original.id
+                }
+                if let local = nonBluetoothMicrophoneSource([lastNonBluetoothUID], in: devices) {
+                    return local
+                }
+            }
             if let preferredInputUID, !preferredInputUID.isEmpty, preferredInputUID != micUID,
                let chosen = devices.first(where: { $0.uid == preferredInputUID && $0.isMicrophoneSource }) {
                 return chosen.id
@@ -46,8 +92,16 @@ nonisolated enum SystemInputChange: Equatable {
             }
             return microphoneSource([], in: devices)
         }
-        if previousUID != nil {
-            guard current.uid == micUID else { return .releaseOwnership }
+        if let previousUID {
+            if current.uid != micUID {
+                // Connecting Bluetooth headphones auto-switches macOS input; reclaim CleanMyMic instead of dropping it.
+                if avoidBluetoothInput && !releasing && enabled && current.isBluetooth,
+                   cleanMicOutput(in: devices) != nil,
+                   let mic = devices.first(where: { $0.uid == micUID && $0.inputs }) {
+                    return .claim(mic.id, previousUID: previousUID)
+                }
+                return .releaseOwnership
+            }
             guard !enabled else { return .none }
             guard let target = restoreTarget() else { return .none }
             return .restore(target)
@@ -58,10 +112,16 @@ nonisolated enum SystemInputChange: Equatable {
             guard let target = restoreTarget() else { return .none }
             return .restore(target)
         }
-        guard enabled, allowClaim, current.uid != micUID, !current.uid.isEmpty,
-              cleanMicOutput(in: devices) != nil,
-              let mic = devices.first(where: { $0.uid == micUID && $0.inputs }) else { return .none }
-        return .claim(mic.id, previousUID: current.uid)
+        if enabled, allowClaim, current.uid != micUID, !current.uid.isEmpty,
+           cleanMicOutput(in: devices) != nil,
+           let mic = devices.first(where: { $0.uid == micUID && $0.inputs }) {
+            return .claim(mic.id, previousUID: current.uid)
+        }
+        if avoidBluetoothInput && !releasing && current.isBluetooth,
+           let target = nonBluetoothMicrophoneSource([preferredInputUID, lastNonBluetoothUID], in: devices) {
+            return .avoidBluetooth(target)
+        }
+        return .none
     }
 }
 
@@ -126,11 +186,13 @@ nonisolated func audioDevices() -> [AudioDevice] {
     guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return [] }
     let cable = hiddenDevice(uid: cableUID)  // hidden devices aren't listed
     return (ids + (cable.map { [$0] } ?? [])).map {
-        AudioDevice(id: $0, uid: string($0, kAudioDevicePropertyDeviceUID),
-                    name: $0 == cable ? "CleanMyMic (for calls)" : string($0, kAudioObjectPropertyName),
-                    inputs: channels($0, kAudioObjectPropertyScopeInput) > 0,
-                    outputs: channels($0, kAudioObjectPropertyScopeOutput) > 0,
-                    isVirtual: transport($0) == kAudioDeviceTransportTypeVirtual)
+        let deviceTransport = transport($0)
+        return AudioDevice(id: $0, uid: string($0, kAudioDevicePropertyDeviceUID),
+                           name: $0 == cable ? "CleanMyMic (for calls)" : string($0, kAudioObjectPropertyName),
+                           inputs: channels($0, kAudioObjectPropertyScopeInput) > 0,
+                           outputs: channels($0, kAudioObjectPropertyScopeOutput) > 0,
+                           isVirtual: deviceTransport == kAudioDeviceTransportTypeVirtual,
+                           transport: deviceTransport)
     }
 }
 
