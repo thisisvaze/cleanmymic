@@ -149,9 +149,14 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
         out.attach(source)
         try setDevice(mic.inputNode.audioUnit!, input)
         try setDevice(out.outputNode.audioUnit!, output)
+    }
+
+    private func installConfigObservers() {
+        guard observers.isEmpty else { return }
         for isMic in [true, false] {
             observers.append(NotificationCenter.default.addObserver(
                 forName: .AVAudioEngineConfigurationChange, object: isMic ? mic : out, queue: nil) { [weak self] _ in
+                AppLog.shared.info("pipeline", "AVAudioEngineConfigurationChange \(isMic ? "mic" : "out") input=\(self?.input ?? 0) output=\(self?.output ?? 0)")
                 // let the device settle first; the pipeline may be gone by then
                 self?.rewiring.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.recover(isMic) }
             })
@@ -159,26 +164,50 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     }
 
     func start() throws {
+        let t0 = Date()
         do {
             try Task.checkCancellation()  // the caller may have closed its mic while Core ML loaded
             let worker = Thread { self.work() }  // holds the pipeline until it sees `running` go false
             worker.qualityOfService = .userInteractive
             worker.start()
             try rewiring.sync {  // wiring, stopping and recovering run one at a time on this queue
-                try retrying { try wire(mic: true) }
+                try retrying(label: "wire-mic") {
+                    try Task.checkCancellation()
+                    try wire(mic: true)
+                }
+                let tMic = Int(Date().timeIntervalSince(t0) * 1000)
                 // a Bluetooth headset switches to its call profile once its mic opens: wire the output after that
                 // ponytail: a fixed wait; a later switch is still caught by the configuration-change handler
-                Thread.sleep(forTimeInterval: outputDelay(afterOpening: input))
+                let delay = outputDelay(afterOpening: input)
+                if delay > 0 {
+                    try Task.checkCancellation()
+                    Thread.sleep(forTimeInterval: delay)
+                }
                 try Task.checkCancellation()
-                try retrying { try wire(mic: false) }
+                try retrying(label: "wire-out") {
+                    try Task.checkCancellation()
+                    try wire(mic: false)
+                }
+                // Attach observers only after initial wiring so our own startup setDevice/connect never triggers recovery.
+                installConfigObservers()
+                let totalMs = Int(Date().timeIntervalSince(t0) * 1000)
+                let fmt = format.map { "\(Int($0.sampleRate))Hz/\($0.channelCount)ch/fmt\($0.commonFormat.rawValue)" } ?? "unknown"
+                AppLog.shared.info("pipeline", "started input=\(input) output=\(output) format=\(fmt) converter=\(converter != nil) micMs=\(tMic) btDelayMs=\(Int(delay * 1000)) totalMs=\(totalMs)")
             }
         } catch {
+            let ms = Int(Date().timeIntervalSince(t0) * 1000)
+            if error is CancellationError {
+                AppLog.shared.info("pipeline", "start cancelled input=\(input) output=\(output) after \(ms)ms")
+            } else {
+                AppLog.shared.error("pipeline", "start failed input=\(input) output=\(output) after \(ms)ms: \(error)")
+            }
             stop()
             throw error
         }
     }
 
     func stop() {
+        let t0 = Date()
         lock.withLock { running = false }
         rewiring.sync {  // after any recovery in flight, which could otherwise restart an engine stopped here
             for o in observers { NotificationCenter.default.removeObserver(o) }
@@ -186,6 +215,9 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
             out.stop()
         }
         wake.signal()
+        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        let msg = "stopped input=\(input) output=\(output) frames=\(framesDone) delivered=\(samplesDelivered) stopMs=\(ms)"
+        if ms >= 250 { AppLog.shared.warn("pipeline", msg) } else { AppLog.shared.info("pipeline", msg) }
     }
 
     func setMix(_ m: Float) { lock.withLock { mix = m } }
@@ -193,9 +225,15 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
 
     /// False once an engine has drifted to another device. Seen live: both fell back to the system defaults, so the
     /// app cleaned its own virtual mic and played into the headphones. Waits its turn behind any rewiring.
-    var onIntendedDevices: Bool {
+    var onIntendedDevices: Bool { deviceMismatch == nil }
+
+    /// Describes any drift between intended and actual Core Audio devices, or nil when both match.
+    var deviceMismatch: String? {
         rewiring.sync {
-            mic.inputNode.audioUnit.flatMap(currentDevice) == input && out.outputNode.audioUnit.flatMap(currentDevice) == output
+            let actualIn = mic.inputNode.audioUnit.flatMap(currentDevice)
+            let actualOut = out.outputNode.audioUnit.flatMap(currentDevice)
+            guard actualIn != input || actualOut != output else { return nil }
+            return "expected in=\(input) out=\(output), actual in=\(actualIn.map(String.init) ?? "nil") out=\(actualOut.map(String.init) ?? "nil")"
         }
     }
 
@@ -215,7 +253,7 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
             let f = mic.inputNode.inputFormat(forBus: 0)  // the device's format now; outputFormat can be stale after a change
             guard f.sampleRate > 0, f.channelCount > 0 else { throw AudioError.noInput }
             format = f
-            converter = f.sampleRate == 48000 ? nil : AVAudioConverter(from: f, to: mono)
+            converter = (f.sampleRate == 48000 && f.commonFormat == .pcmFormatFloat32) ? nil : AVAudioConverter(from: f, to: mono)
             converter?.downmix = true
             try objc { mic.connect(mic.inputNode, to: sink, format: f) }
         } else {
@@ -231,21 +269,42 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     /// A device changed format under a running engine (which stopped itself): re-wire it. On `rewiring`.
     private func recover(_ isMic: Bool) {
         guard lock.withLock({ running }) else { return }
+        let kind = isMic ? "mic" : "out"
+        // Ignore stale notifications triggered by our own startup/rewire when the engine is already healthy.
+        if isMic {
+            let currentFmt = mic.inputNode.inputFormat(forBus: 0)
+            if mic.isRunning, mic.inputNode.audioUnit.flatMap(currentDevice) == input,
+               let format, currentFmt.sampleRate == format.sampleRate,
+               currentFmt.channelCount == format.channelCount,
+               currentFmt.commonFormat == format.commonFormat {
+                AppLog.shared.info("pipeline", "ignoring stale config change for \(kind) (already running on \(input))")
+                return
+            }
+        } else {
+            if out.isRunning, out.outputNode.audioUnit.flatMap(currentDevice) == output {
+                AppLog.shared.info("pipeline", "ignoring stale config change for \(kind) (already running on \(output))")
+                return
+            }
+        }
         do {
-            try retrying(6) { try wire(mic: isMic) }
+            try retrying(6, label: "recover-\(kind)") { try wire(mic: isMic) }
+            let fmt = isMic ? (format.map { "\(Int($0.sampleRate))Hz/\($0.channelCount)ch" } ?? "?") : "48000Hz/1ch"
+            AppLog.shared.info("pipeline", "recovered \(kind) input=\(input) output=\(output) format=\(fmt)")
         } catch {
             if lock.withLock({ running }) {
+                AppLog.shared.error("pipeline", "recover \(kind) failed input=\(input) output=\(output): \(error)")
                 onError("Lost the \(isMic ? "mic" : "output") when it changed format (\(error.localizedDescription)).")
             }
         }
     }
 
     /// A device mid-change can refuse a format for a moment: retries body while the pipeline is running.
-    private func retrying(_ attempts: Int = 4, _ body: () throws -> Void) throws {
+    private func retrying(_ attempts: Int = 4, label: String = "wire", _ body: () throws -> Void) throws {
         for attempt in 1...attempts {
             do {
                 return try body()
-            } catch where attempt < attempts && lock.withLock({ running }) {
+            } catch where !(error is CancellationError) && attempt < attempts && lock.withLock({ running }) && !Task.isCancelled {
+                AppLog.shared.warn("pipeline", "\(label) attempt \(attempt)/\(attempts) failed: \(error)")
                 Thread.sleep(forTimeInterval: 0.3)
             }
         }

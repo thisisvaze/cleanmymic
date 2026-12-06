@@ -31,6 +31,7 @@ final class SystemInputRouting {
     }
 
     func setEnabled(_ value: Bool, cleanupOn: Bool, preferredInputUID: String? = nil) {
+        AppLog.shared.info("routing", "useSystemInput=\(value) cleanupOn=\(cleanupOn)")
         enabled = value
         defaults.set(value, forKey: "useSystemInput")
         error = nil
@@ -38,6 +39,7 @@ final class SystemInputRouting {
     }
 
     func setAvoidBluetoothInput(_ value: Bool, cleanupOn: Bool, preferredInputUID: String? = nil) {
+        AppLog.shared.info("routing", "avoidBluetoothInput=\(value) cleanupOn=\(cleanupOn)")
         avoidBluetoothInput = value
         defaults.set(value, forKey: "avoidBluetoothInput")
         error = nil
@@ -69,14 +71,20 @@ final class SystemInputRouting {
                 if release && all.contains(where: { $0.id == pendingInput.to && $0.uid == micUID }) {
                     // A quit/failure can arrive before our claim. Queue its inverse before leaving.
                     do {
+                        AppLog.shared.info("routing", "release-inverse \(deviceSummary(current))")
                         try selectInput(id)
                         defaults.set(current.uid, forKey: "restoringTo")
-                    } catch { self.error = String(describing: error) }
+                    } catch {
+                        AppLog.shared.error("routing", "release-inverse failed: \(error)")
+                        self.error = String(describing: error)
+                    }
                     return
                 }
                 if !(release && current.uid == micUID) {
                     return
                 }
+            } else if id == pendingInput.from {
+                AppLog.shared.warn("routing", "pending target \(pendingInput.to) disappeared before switch settled; retrying")
             }
             self.pendingInput = nil
             routingCheck?.cancel()
@@ -94,24 +102,31 @@ final class SystemInputRouting {
                 if current.uid == micUID { requestedClaim = false }
                 return
             case let .claim(target, previous):
+                let dst = all.first { $0.id == target }
+                AppLog.shared.info("routing", "claim \(deviceSummary(current)) -> \(deviceSummary(dst)) (previous=\(previous))")
                 try selectInput(target)
                 defaults.removeObject(forKey: "restoringTo")
                 defaults.set(previous, forKey: "restoreInput")
                 pendingInput = (id, target)
             case let .restore(target):
+                let dst = all.first { $0.id == target }
+                AppLog.shared.info("routing", "restore \(deviceSummary(current)) -> \(deviceSummary(dst)) release=\(release)")
                 try selectInput(target)
-                defaults.set(all.first { $0.id == target }?.uid, forKey: "restoringTo")
+                defaults.set(dst?.uid, forKey: "restoringTo")
                 pendingInput = (id, target)
             case let .avoidBluetooth(target):
+                let dst = all.first { $0.id == target }
+                AppLog.shared.info("routing", "avoidBluetooth \(deviceSummary(current)) -> \(deviceSummary(dst))")
                 try selectInput(target)
                 if currentInput() == target {
-                    if let switched = all.first(where: { $0.id == target && $0.isMicrophoneSource && !$0.isBluetooth }) {
+                    if let switched = dst, switched.isMicrophoneSource && !switched.isBluetooth {
                         lastNonBluetoothUID = switched.uid
                     }
                 } else {
                     pendingInput = (id, target)
                 }
             case .releaseOwnership:
+                AppLog.shared.info("routing", "releaseOwnership current=\(deviceSummary(current))")
                 defaults.removeObject(forKey: "restoringTo")
                 defaults.removeObject(forKey: "restoreInput")
                 enabled = false
@@ -132,6 +147,7 @@ final class SystemInputRouting {
                     guard let self else { return }
                     if let request = pendingInput, currentInput() == request.from {
                         pendingInput = nil
+                        AppLog.shared.warn("routing", "default input switch timed out after 1s: stayed on \(request.from) instead of \(request.to)")
                         self.error = "The Mac’s input did not switch. Check Sound settings."
                     } else {
                         update(cleanupOn: lastCleanupOn, preferredInputUID: lastPreferredInputUID)
@@ -140,6 +156,7 @@ final class SystemInputRouting {
             }
         } catch {
             requestedClaim = false
+            AppLog.shared.error("routing", "selectInput failed for \(change): \(error)")
             self.error = String(describing: error)
         }
     }
