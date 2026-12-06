@@ -11,7 +11,9 @@ final class SystemInputRouting {
     private var wantsSystemInput = false
     private var lastCleanupOn = false
     private var lastPreferredInputUID: String?
+    private(set) var lastNonBluetoothUID: String?
     private(set) var enabled: Bool
+    private(set) var avoidBluetoothInput: Bool
     private(set) var error: String?
     private var requestedClaim = false
     private var pendingInput: (from: AudioDeviceID, to: AudioDeviceID)?
@@ -25,6 +27,7 @@ final class SystemInputRouting {
         currentInput = current
         selectInput = select
         enabled = defaults.bool(forKey: "useSystemInput")
+        avoidBluetoothInput = defaults.bool(forKey: "avoidBluetoothInput")
     }
 
     func setEnabled(_ value: Bool, cleanupOn: Bool, preferredInputUID: String? = nil) {
@@ -34,7 +37,15 @@ final class SystemInputRouting {
         update(cleanupOn: cleanupOn, preferredInputUID: preferredInputUID, allowClaim: value)
     }
 
-    /// Claims the Mac's default input when opted in, and always switches away from CleanMyMic when off or quitting.
+    func setAvoidBluetoothInput(_ value: Bool, cleanupOn: Bool, preferredInputUID: String? = nil) {
+        avoidBluetoothInput = value
+        defaults.set(value, forKey: "avoidBluetoothInput")
+        error = nil
+        update(cleanupOn: cleanupOn, preferredInputUID: preferredInputUID)
+    }
+
+    /// Claims the Mac's default input when opted in, avoids Bluetooth inputs when requested,
+    /// and always switches away from CleanMyMic when off or quitting.
     func update(cleanupOn: Bool, preferredInputUID: String? = nil, allowClaim: Bool = false, release: Bool = false) {
         lastCleanupOn = cleanupOn && !release
         if let preferredInputUID { lastPreferredInputUID = preferredInputUID }
@@ -44,6 +55,9 @@ final class SystemInputRouting {
         if allowClaim { requestedClaim = true }
         if !wantsSystemInput { requestedClaim = false }
         guard let id = currentInput(), let current = all.first(where: { $0.id == id }) else { return }
+        if current.isMicrophoneSource && !current.isBluetooth {
+            lastNonBluetoothUID = current.uid
+        }
         // A normal quit can finish restoring the input after the app exits.
         if defaults.string(forKey: "restoringTo") == current.uid {
             defaults.removeObject(forKey: "restoreInput")
@@ -51,7 +65,7 @@ final class SystemInputRouting {
         }
         if let pendingInput {
             // Core Audio can acknowledge a write before it changes the default.
-            if id == pendingInput.from {
+            if id == pendingInput.from && all.contains(where: { $0.id == pendingInput.to }) {
                 if release && all.contains(where: { $0.id == pendingInput.to && $0.uid == micUID }) {
                     // A quit/failure can arrive before our claim. Queue its inverse before leaving.
                     do {
@@ -70,8 +84,10 @@ final class SystemInputRouting {
         let change = SystemInputChange.decide(current: current, devices: all,
                                               previousUID: defaults.string(forKey: "restoreInput"),
                                               preferredInputUID: lastPreferredInputUID,
+                                              lastNonBluetoothUID: lastNonBluetoothUID,
                                               enabled: wantsSystemInput, allowClaim: requestedClaim,
-                                              leaveVirtualInput: leaveVirtualInput)
+                                              leaveVirtualInput: leaveVirtualInput,
+                                              avoidBluetoothInput: avoidBluetoothInput, releasing: release)
         do {
             switch change {
             case .none:
@@ -86,11 +102,26 @@ final class SystemInputRouting {
                 try selectInput(target)
                 defaults.set(all.first { $0.id == target }?.uid, forKey: "restoringTo")
                 pendingInput = (id, target)
+            case let .avoidBluetooth(target):
+                try selectInput(target)
+                if currentInput() == target {
+                    if let switched = all.first(where: { $0.id == target && $0.isMicrophoneSource && !$0.isBluetooth }) {
+                        lastNonBluetoothUID = switched.uid
+                    }
+                } else {
+                    pendingInput = (id, target)
+                }
             case .releaseOwnership:
                 defaults.removeObject(forKey: "restoringTo")
                 defaults.removeObject(forKey: "restoreInput")
                 enabled = false
                 defaults.set(false, forKey: "useSystemInput")
+                if avoidBluetoothInput && !release && current.isBluetooth {
+                    requestedClaim = false
+                    self.error = nil
+                    update(cleanupOn: lastCleanupOn, preferredInputUID: lastPreferredInputUID)
+                    return
+                }
             }
             requestedClaim = false
             self.error = nil

@@ -71,6 +71,11 @@ final class Controller {
     func setUseSystemInput(_ enabled: Bool) {
         systemRouting.setEnabled(enabled, cleanupOn: noiseRemoval, preferredInputUID: inputUID)
     }
+    func setAvoidBluetoothInput(_ enabled: Bool) {
+        devices = audioDevices()
+        systemRouting.setAvoidBluetoothInput(enabled, cleanupOn: noiseRemoval, preferredInputUID: inputUID)
+        if source() != cleaning { restart() }
+    }
     var inputUID: String {  // "": automatic
         didSet {
             guard inputUID != oldValue else { return }
@@ -131,7 +136,7 @@ final class Controller {
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.restart() }
+            Task { @MainActor in self?.woken() }
         }
         systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID, allowClaim: true)
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -185,8 +190,23 @@ final class Controller {
     private var mix: Float { (testing ? testCleaned : noiseRemoval) ? Float(strength) : 0 }
 
     private func source() -> AudioDeviceID? {
+        if !inputUID.isEmpty, let chosen = devices.first(where: { $0.uid == inputUID && $0.isMicrophoneSource }) {
+            return chosen.id
+        }
         let system = devices.first { $0.id == defaultDevice(input: true) }?.uid
-        return microphoneSource([inputUID, system, defaults.string(forKey: "restoreInput")], in: devices)
+        let candidates = [system, systemRouting.lastNonBluetoothUID, defaults.string(forKey: "restoreInput")]
+        if systemRouting.avoidBluetoothInput,
+           let id = nonBluetoothMicrophoneSource(candidates, in: devices) {
+            return id
+        }
+        return microphoneSource(candidates, in: devices)
+    }
+
+    private func woken() {
+        devices = audioDevices()
+        headphones = defaultDevice(input: false)
+        systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID)
+        restart()
     }
 
     /// A device came or went: the mic in use, or the one we've been waiting for.
