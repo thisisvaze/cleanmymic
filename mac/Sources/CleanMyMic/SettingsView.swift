@@ -94,6 +94,16 @@ struct SettingsView: View {
                            value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
             LabeledContent("Model", value: modelDisplayName(controller.model))
             LabeledContent("Processing", value: "On-device, no account or cloud")
+            LabeledContent("Diagnostics") {
+                Button("Show Log in Finder") {
+                    let url = AppLog.defaultFileURL
+                    if FileManager.default.fileExists(atPath: url.path) {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    } else {
+                        NSWorkspace.shared.open(AppLog.defaultDirectory)
+                    }
+                }
+            }
             Link("CleanMyMic on GitHub", destination: URL(string: "https://github.com/thisisvaze/cleanmymic")!)
         }
     }

@@ -62,6 +62,7 @@ final class Controller {
             if !noiseRemoval { testing = false }  // off ends the headphone test (its didSet restarts)
             pipeline?.setMix(mix)
             if oldValue != noiseRemoval {
+                AppLog.shared.info("app", "noiseRemoval=\(noiseRemoval)")
                 systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID, allowClaim: noiseRemoval)
                 if noiseRemoval && needsAttention { restart() }
             }
@@ -80,7 +81,10 @@ final class Controller {
         didSet {
             guard inputUID != oldValue else { return }
             defaults.set(inputUID, forKey: "input")
-            defaults.set(devices.first { $0.uid == inputUID }?.name, forKey: "inputName")  // to name it while it's away
+            let name = devices.first { $0.uid == inputUID }?.name
+            defaults.set(name, forKey: "inputName")  // to name it while it's away
+            AppLog.shared.info("routing", "selectedMic=\(inputUID.isEmpty ? "Automatic" : (name ?? inputUID))")
+            systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID)
             restart()
         }
     }
@@ -111,6 +115,7 @@ final class Controller {
     private var consumerActive = false
     private var generation = 0  // a newer restart() makes an older, still-awaiting start() give up
     private var startTask: Task<Void, Never>?
+    private var lastDeviceSnapshot = ""
 
     init() {
         noiseRemoval = defaults.object(forKey: "enabled") as? Bool ?? true
@@ -121,6 +126,11 @@ final class Controller {
         let saved = defaults.string(forKey: "model") ?? fallback
         model = models.contains(saved) ? saved : fallback  // a model dropped from the app falls back cleanly
         try? SMAppService.mainApp.register()  // start at login
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let defIn = devices.first { $0.id == defaultDevice(input: true) }
+        let defOut = devices.first { $0.id == headphones }
+        let micList = devices.filter(\.isMicrophoneSource).map { deviceSummary($0) }.joined(separator: ", ")
+        AppLog.shared.info("app", "launch v=\(version) model=\(model) enabled=\(noiseRemoval) polish=\(studioPolish) useSystemInput=\(systemRouting.enabled) avoidBT=\(systemRouting.avoidBluetoothInput) inputUID=\(inputUID.isEmpty ? "auto" : inputUID) defaultIn=\(deviceSummary(defIn)) defaultOut=\(deviceSummary(defOut)) mics=[\(micList)]")
         // Ask for the mic up front: the system prompt takes focus, which would close the menu panel mid-toggle.
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             Task { _ = await AVCaptureDevice.requestAccess(for: .audio) }
@@ -131,7 +141,9 @@ final class Controller {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
+                AppLog.shared.info("app", "willTerminate")
                 self?.systemRouting.update(cleanupOn: false, preferredInputUID: self?.inputUID, release: true)
+                AppLog.shared.flush()
             }
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
@@ -149,11 +161,16 @@ final class Controller {
     private func checkStuck() {
         guard audioIsStuck(startingSince: startingSince, running: isRunning, lastHealthy: lastHealthy, now: Date()) else { return }
         let last = defaults.object(forKey: "relaunched") as? Date ?? .distantPast
+        let sinceStart = startingSince.map { Int(Date().timeIntervalSince($0)) } ?? -1
+        let sinceHealthy = Int(Date().timeIntervalSince(lastHealthy))
         guard Date().timeIntervalSince(last) > 60 else {  // it did not help a minute ago: say so and stop trying
+            AppLog.shared.error("app", "audio stuck again within 60s of relaunch (status=\(status) running=\(isRunning) startingFor=\(sinceStart)s lastHealthy=\(sinceHealthy)s)")
             isRunning = false
             status = "Audio is stuck. Quit and reopen CleanMyMic."
             return
         }
+        AppLog.shared.error("app", "audio stuck -> self-relaunching (status=\(status) running=\(isRunning) startingFor=\(sinceStart)s lastHealthy=\(sinceHealthy)s)")
+        AppLog.shared.flush()
         defaults.set(Date(), forKey: "relaunched")
         let fresh = NSWorkspace.OpenConfiguration()
         fresh.createsNewApplicationInstance = true
@@ -176,7 +193,11 @@ final class Controller {
 
     private func outputChanged() {
         devices = audioDevices()
-        headphones = defaultDevice(input: false)
+        let nextOut = defaultDevice(input: false)
+        if nextOut != headphones {
+            AppLog.shared.info("routing", "defaultOut changed -> \(deviceSummary(devices.first { $0.id == nextOut }))")
+        }
+        headphones = nextOut
         guard testing else { return }
         if testBlocker == nil { restart() } else { testing = false }  // e.g. headphones unplugged: off, not speakers
     }
@@ -203,6 +224,7 @@ final class Controller {
     }
 
     private func woken() {
+        AppLog.shared.info("app", "didWakeNotification")
         devices = audioDevices()
         headphones = defaultDevice(input: false)
         systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID)
@@ -213,9 +235,22 @@ final class Controller {
     private func devicesChanged() {
         devices = audioDevices()
         headphones = defaultDevice(input: false)
+        let defIn = devices.first { $0.id == defaultDevice(input: true) }
+        let defOut = devices.first { $0.id == headphones }
+        let micList = devices.filter(\.isMicrophoneSource).map { deviceSummary($0) }.joined(separator: ", ")
+        let snapshot = "defaultIn=\(deviceSummary(defIn)) defaultOut=\(deviceSummary(defOut)) mics=[\(micList)]"
+        if snapshot != lastDeviceSnapshot {
+            lastDeviceSnapshot = snapshot
+            AppLog.shared.info("routing", "devicesChanged \(snapshot)")
+        }
         systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID)
-        if source() != cleaning || cleanMicOutput(in: devices)?.id != destination
-            || devices.first(where: { $0.uid == micUID })?.id != observedMic { restart() }
+        let nextSource = source()
+        let nextDest = cleanMicOutput(in: devices)?.id
+        let nextObserved = devices.first(where: { $0.uid == micUID })?.id
+        if nextSource != cleaning || nextDest != destination || nextObserved != observedMic {
+            AppLog.shared.info("routing", "restarting pipeline: source \(cleaning.map(String.init) ?? "nil")->\(nextSource.map(String.init) ?? "nil") dest \(destination.map(String.init) ?? "nil")->\(nextDest.map(String.init) ?? "nil")")
+            restart()
+        }
     }
 
     /// The public input and hidden output are separate devices: our writer must not count as a consumer.
@@ -244,8 +279,15 @@ final class Controller {
             let active = try otherAppIsRecording(from: device)
             guard active != consumerActive else { return }
             consumerActive = active
+            if active {
+                let readers = otherAppReaders(from: device).joined(separator: ", ")
+                AppLog.shared.info("mic", "consumerActive=true readers=[\(readers)]")
+            } else {
+                AppLog.shared.info("mic", "consumerActive=false")
+            }
             restart()
         } catch {
+            AppLog.shared.error("mic", "micUseChanged error: \(error)")
             failed(String(describing: error), generation)
         }
     }
@@ -293,6 +335,7 @@ final class Controller {
             if testing && (consumerActive || testBlocker != nil) { testing = false; return }  // didSet restarts
             guard consumerActive || testing else {
                 status = "Ready"
+                AppLog.shared.info("mic", "ready gen=\(gen) source=\(deviceSummary(devices.first { $0.id == input }))")
                 Task { await Self.preload(model) }  // while idle, so the next mic open does not wait for it
                 return
             }
@@ -313,7 +356,10 @@ final class Controller {
             }
             playbackWatch = PlaybackWatch(recovering: recovering)
             let takesURL = saveTakesDir.map { URL(fileURLWithPath: $0) }
-            let micLabel = devices.first { $0.id == input }?.name ?? "mic"
+            let micDev = devices.first { $0.id == input }
+            let outDev = devices.first { $0.id == target }
+            let micLabel = micDev?.name ?? "mic"
+            AppLog.shared.info("mic", "starting pipeline gen=\(gen) mode=\(testing ? "test" : "call") in=\(deviceSummary(micDev)) out=\(deviceSummary(outDev)) mix=\(mix) polish=\(studioPolish)")
             let p = try await Self.makePipeline(model: model, input: input, output: target, mix: mix,
                                                 studioPolish: studioPolish, saveTakesDir: takesURL,
                                                 micName: micLabel, modelName: self.model, onError: onError)
@@ -327,15 +373,18 @@ final class Controller {
             while !Task.isCancelled {
                 try await Task.sleep(for: .seconds(3))
                 if !testing, let observedMic, try !otherAppIsRecording(from: observedMic) {
+                    AppLog.shared.info("mic", "consumer gone on health poll; returning to Ready")
                     restart()
                     return
                 }
-                guard await Self.onDevices(p) else {
+                if let mismatch = await Self.deviceMismatch(p) {
+                    AppLog.shared.error("mic", "device drift detected: \(mismatch)")
                     recover("CleanMyMic lost its microphone or output.", gen)
                     return
                 }
                 lastHealthy = Date()
                 if !playbackWatch.advanced(to: p.samplesDelivered) {
+                    AppLog.shared.error("mic", "playback stall: delivered=\(p.samplesDelivered) frames=\(p.framesDone) msPerFrame=\(String(format: "%.2f", p.msPerFrame)) canRestart=\(playbackWatch.canRestart)")
                     recover("Audio stopped reaching the selected output.", gen)
                     return
                 }
@@ -363,12 +412,13 @@ final class Controller {
     private nonisolated static func preload(_ model: URL) async { try? Enhancer.preload(model) }
 
     @concurrent
-    private nonisolated static func onDevices(_ p: Pipeline) async -> Bool { p.onIntendedDevices }
+    private nonisolated static func deviceMismatch(_ p: Pipeline) async -> String? { p.deviceMismatch }
 
     private var playbackWatch = PlaybackWatch(recovering: false)
 
     private func recover(_ message: String, _ gen: Int) {
         guard gen == generation else { return }
+        AppLog.shared.warn("mic", "recover gen=\(gen) canRestart=\(playbackWatch.canRestart) msg=\(message)")
         if playbackWatch.canRestart { restart(recovering: true) }
         else { failed(message, gen) }
     }
@@ -376,6 +426,7 @@ final class Controller {
     /// The running pipeline gave up on a device change.
     private func failed(_ message: String, _ gen: Int) {
         guard gen == generation else { return }
+        AppLog.shared.error("mic", "failed gen=\(gen) msg=\(message)")
         generation += 1
         let previous = startTask
         previous?.cancel()

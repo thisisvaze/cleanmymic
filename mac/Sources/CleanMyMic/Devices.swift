@@ -151,8 +151,25 @@ nonisolated func onlySelfRecords(from uid: String, readers: [(pid: pid_t, uids: 
 /// Whether another app is recording from a device. Falls back to "running somewhere" if readers cannot be listed.
 nonisolated func otherAppIsRecording(from device: AudioDeviceID) throws -> Bool {
     guard try deviceIsRunning(device) else { return false }
+    let readers = inputProcessReaders()
+    return !onlySelfRecords(from: string(device, kAudioDevicePropertyDeviceUID),
+                            readers: readers.map { ($0.pid, $0.uids) }, me: getpid())
+}
+
+/// Bundle IDs (or PIDs) of other processes currently recording from a device, for diagnostic logging.
+nonisolated func otherAppReaders(from device: AudioDeviceID) -> [String] {
+    let uid = string(device, kAudioDevicePropertyDeviceUID)
+    let me = getpid()
+    return inputProcessReaders().compactMap { r in
+        guard r.pid != me,
+              r.uids.contains(where: { $0 == uid || $0.hasPrefix("CADefaultDeviceAggregate") }) else { return nil }
+        return r.bundleID.isEmpty ? "pid:\(r.pid)" : "\(r.bundleID)(\(r.pid))"
+    }
+}
+
+private nonisolated func inputProcessReaders() -> [(pid: pid_t, bundleID: String, uids: [String])] {
     let system = AudioObjectID(kAudioObjectSystemObject)
-    var readers: [(pid: pid_t, uids: [String])] = []
+    var readers: [(pid: pid_t, bundleID: String, uids: [String])] = []
     for process in objects(system, kAudioHardwarePropertyProcessObjectList) {
         var addr = address(kAudioProcessPropertyIsRunningInput)
         var recording = UInt32(0), pid = pid_t(0)
@@ -161,10 +178,11 @@ nonisolated func otherAppIsRecording(from device: AudioDeviceID) throws -> Bool 
         addr = address(kAudioProcessPropertyPID)
         size = UInt32(MemoryLayout<pid_t>.size)
         guard AudioObjectGetPropertyData(process, &addr, 0, nil, &size, &pid) == noErr else { continue }
+        let bundleID = string(process, kAudioProcessPropertyBundleID)
         let inputs = objects(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput)
-        readers.append((pid, inputs.map { string($0, kAudioDevicePropertyDeviceUID) }))
+        readers.append((pid, bundleID, inputs.map { string($0, kAudioDevicePropertyDeviceUID) }))
     }
-    return !onlySelfRecords(from: string(device, kAudioDevicePropertyDeviceUID), readers: readers, me: getpid())
+    return readers
 }
 
 private nonisolated func objects(_ owner: AudioObjectID, _ selector: AudioObjectPropertySelector,

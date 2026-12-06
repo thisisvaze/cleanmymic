@@ -330,3 +330,25 @@ import Testing
     router.update(cleanupOn: true)
     #expect(writes == [studio.id, macMic.id])
 }
+
+@Test func appLogWritesAndRotatesAtSizeLimit() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cmm-log-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("cleanmymic.log")
+    let backup = URL(fileURLWithPath: file.path + ".1")
+
+    let log = AppLog(fileURL: file, maxBytes: 180)
+    log.info("routing", "first-event-padding-for-rotation-check-0123456789")
+    log.warn("pipeline", "second-event-padding-for-rotation-check-0123456789")
+    log.error("mic", "third-event-triggers-rotation-0123456789")
+    log.flush()
+
+    let current = try String(contentsOf: file, encoding: .utf8)
+    let rotated = try String(contentsOf: backup, encoding: .utf8)
+    #expect(rotated.contains("[INFO] [routing] first-event"))
+    #expect(current.contains("[ERROR] [mic] third-event"))
+    #expect(transportTag(kAudioDeviceTransportTypeBluetooth) == "blue")
+    #expect(transportTag(kAudioDeviceTransportTypeUSB) == "usb")
+    #expect(transportTag(kAudioDeviceTransportTypeBuiltIn) == "bltn")
+    #expect(transportTag(nil) == "none")
+}
