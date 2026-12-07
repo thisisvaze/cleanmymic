@@ -93,6 +93,18 @@ final class Controller {
     var preferredName: String { defaults.string(forKey: "inputName") ?? "Your chosen microphone" }
     var strength: Double { didSet { defaults.set(strength, forKey: "strength"); pipeline?.setMix(mix) } }
     var studioPolish: Bool { didSet { defaults.set(studioPolish, forKey: "studioPolish"); pipeline?.setStudioPolish(studioPolish) } }
+    /// Opt-in speaker echo cancellation using macOS Core Audio Process Taps (off by default so headphone users never get a System Audio prompt).
+    var echoCancellation: Bool {
+        didSet {
+            defaults.set(echoCancellation, forKey: "echoCancellation")
+            if !echoCancellation { echoWarning = nil }
+            if oldValue != echoCancellation {
+                AppLog.shared.info("app", "echoCancellation=\(echoCancellation)")
+                if (consumerActive || isRunning || status == "Starting…") && !testing { restart() }
+            }
+        }
+    }
+    private(set) var echoWarning: String?
     var model: String { didSet { if model != oldValue { defaults.set(model, forKey: "model"); restart() } } }
     let models = bundledModels()
     /// Mic check: hear yourself through headphones, to compare original and cleaned. A call app opening the mic ends it.
@@ -122,6 +134,7 @@ final class Controller {
         inputUID = defaults.string(forKey: "input") ?? ""
         strength = defaults.object(forKey: "strength") as? Double ?? 1
         studioPolish = defaults.object(forKey: "studioPolish") as? Bool ?? true
+        echoCancellation = defaults.object(forKey: "echoCancellation") as? Bool ?? false
         let fallback = preferredDefaultModel(in: models)
         let saved = defaults.string(forKey: "model") ?? fallback
         model = models.contains(saved) ? saved : fallback  // a model dropped from the app falls back cleanly
@@ -130,7 +143,7 @@ final class Controller {
         let defIn = devices.first { $0.id == defaultDevice(input: true) }
         let defOut = devices.first { $0.id == headphones }
         let micList = devices.filter(\.isMicrophoneSource).map { deviceSummary($0) }.joined(separator: ", ")
-        AppLog.shared.info("app", "launch v=\(version) model=\(model) enabled=\(noiseRemoval) polish=\(studioPolish) useSystemInput=\(systemRouting.enabled) avoidBT=\(systemRouting.avoidBluetoothInput) inputUID=\(inputUID.isEmpty ? "auto" : inputUID) defaultIn=\(deviceSummary(defIn)) defaultOut=\(deviceSummary(defOut)) mics=[\(micList)]")
+        AppLog.shared.info("app", "launch v=\(version) model=\(model) enabled=\(noiseRemoval) polish=\(studioPolish) aec=\(echoCancellation) useSystemInput=\(systemRouting.enabled) avoidBT=\(systemRouting.avoidBluetoothInput) inputUID=\(inputUID.isEmpty ? "auto" : inputUID) defaultIn=\(deviceSummary(defIn)) defaultOut=\(deviceSummary(defOut)) mics=[\(micList)]")
         // Ask for the mic up front: the system prompt takes focus, which would close the menu panel mid-toggle.
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             Task { _ = await AVCaptureDevice.requestAccess(for: .audio) }
@@ -359,14 +372,19 @@ final class Controller {
             let micDev = devices.first { $0.id == input }
             let outDev = devices.first { $0.id == target }
             let micLabel = micDev?.name ?? "mic"
-            AppLog.shared.info("mic", "starting pipeline gen=\(gen) mode=\(testing ? "test" : "call") in=\(deviceSummary(micDev)) out=\(deviceSummary(outDev)) mix=\(mix) polish=\(studioPolish)")
+            let aecOn = !testing && echoCancellation
+            AppLog.shared.info("mic", "starting pipeline gen=\(gen) mode=\(testing ? "test" : "call") in=\(deviceSummary(micDev)) out=\(deviceSummary(outDev)) mix=\(mix) polish=\(studioPolish) aec=\(aecOn)")
             let p = try await Self.makePipeline(model: model, input: input, output: target, mix: mix,
-                                                studioPolish: studioPolish, saveTakesDir: takesURL,
-                                                micName: micLabel, modelName: self.model, onError: onError)
+                                                studioPolish: studioPolish, echoCancellation: aecOn,
+                                                saveTakesDir: takesURL, micName: micLabel, modelName: self.model,
+                                                onError: onError)
             guard gen == generation else { return await Self.stop(p) }  // switched again while this one loaded
             pipeline = p
             p.setMix(mix)
             p.setStudioPolish(studioPolish)
+            echoWarning = (aecOn && !p.echoTapActive)
+                ? "Couldn’t start speaker echo capture. Check System Audio Recording in System Settings."
+                : nil
             lastHealthy = Date()
             isRunning = true
             status = testing ? "Testing" : "In use"
@@ -398,11 +416,12 @@ final class Controller {
     /// engines takes up to seconds: never on the main actor, or the menu freezes.
     @concurrent
     private nonisolated static func makePipeline(model: URL, input: AudioDeviceID, output: AudioDeviceID, mix: Float,
-                                                 studioPolish: Bool, saveTakesDir: URL? = nil,
-                                                 micName: String = "mic", modelName: String = "model",
+                                                 studioPolish: Bool, echoCancellation: Bool = false,
+                                                 saveTakesDir: URL? = nil, micName: String = "mic", modelName: String = "model",
                                                  onError: @escaping @Sendable (String) -> Void) async throws -> Pipeline {
         let p = try Pipeline(model: model, input: input, output: output, mix: mix, studioPolish: studioPolish,
-                             saveTakesDir: saveTakesDir, micName: micName, modelName: modelName, onError: onError)
+                             echoCancellation: echoCancellation, saveTakesDir: saveTakesDir,
+                             micName: micName, modelName: modelName, onError: onError)
         try p.start()
         return p
     }

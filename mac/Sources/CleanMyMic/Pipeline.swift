@@ -109,7 +109,12 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     private let mono = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
     private var sink: AVAudioSinkNode!, source: AVAudioSourceNode!
     private var format: AVAudioFormat?, converter: AVAudioConverter?  // the mic's; set only while `mic` is stopped
+    private var convertedBuffer: AVAudioPCMBuffer?  // preallocated for `converter` so I/O thread never allocates
     private let enhancer: Enhancer  // the worker thread's alone once running
+    private let echoCancellationEnabled: Bool
+    private let echoCanceler: EchoCanceler?  // worker thread only; nil unless opt-in speaker AEC is enabled
+    private var echoWasBypassed = false
+    private var systemTap: SystemAudioTap?  // protected by `lock`; started/stopped on `rewiring`
     private var drift = DriftResampler(targetFill: (3 * hop) / 2)  // worker thread only; absorbs mic/cable clock drift
     private let recorder: TakeRecorder?  // worker thread only; nil unless opt-in local take recording is enabled
     private let lock = NSLock()
@@ -121,22 +126,29 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     private var observers: [NSObjectProtocol] = []
     private let onError: @Sendable (String) -> Void
     // ponytail: the two devices' clocks drift; this drops/pads samples at the bound. Resample adaptively if it clicks.
-    private static let maxQueued = 3 * hop  // output at most ~30 ms ahead of the speaker
+    private static let maxQueued = 3 * hop    // output at most ~30 ms ahead of the speaker
+    private static let maxInQueued = 6 * hop  // cap input queue (~60 ms) so momentary stalls never grow latency unboundedly
+
+    var echoTapActive: Bool { lock.withLock { systemTap != nil } }
 
     /// onError: a device change the pipeline could not recover from (on some background thread).
     init(model: URL, input: AudioDeviceID, output: AudioDeviceID, mix: Float, studioPolish: Bool = true,
-         saveTakesDir: URL? = nil, micName: String = "mic", modelName: String = "model",
+         echoCancellation: Bool = false, saveTakesDir: URL? = nil, micName: String = "mic", modelName: String = "model",
          onError: @escaping @Sendable (String) -> Void) throws {
         let enhancer = try Enhancer(model)
         enhancer.mix = mix
         enhancer.preamp.enabled = true
         enhancer.polish = StudioPolish(enabled: studioPolish, limitPeaks: true)
+        self.echoCancellationEnabled = echoCancellation
+        self.echoCanceler = echoCancellation ? EchoCanceler() : nil
         self.recorder = saveTakesDir.flatMap {
             TakeRecorder(dir: $0, micName: micName, modelName: modelName, mix: mix,
                          studioPolish: studioPolish, look: enhancer.look)
         }
         (self.enhancer, self.mix, self.studioPolish, self.onError) = (enhancer, mix, studioPolish, onError)
         (self.input, self.output) = (input, output)
+        inFifo.reserveCapacity(Self.maxInQueued + 4096)
+        outFifo.reserveCapacity(Self.maxQueued + 4096)
         sink = AVAudioSinkNode { [unowned self] _, count, list in
             receive(list, count)
             return noErr
@@ -188,11 +200,25 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
                     try Task.checkCancellation()
                     try wire(mic: false)
                 }
+                if echoCancellationEnabled {
+                    try Task.checkCancellation()
+                    if lock.withLock({ running }) {
+                        let tap = SystemAudioTap.start()
+                        tap?.clear()
+                        let keep = lock.withLock { () -> Bool in
+                            guard running else { return false }
+                            systemTap = tap
+                            return true
+                        }
+                        if !keep { tap?.stop() }
+                    }
+                }
                 // Attach observers only after initial wiring so our own startup setDevice/connect never triggers recovery.
                 installConfigObservers()
                 let totalMs = Int(Date().timeIntervalSince(t0) * 1000)
                 let fmt = format.map { "\(Int($0.sampleRate))Hz/\($0.channelCount)ch/fmt\($0.commonFormat.rawValue)" } ?? "unknown"
-                AppLog.shared.info("pipeline", "started input=\(input) output=\(output) format=\(fmt) converter=\(converter != nil) micMs=\(tMic) btDelayMs=\(Int(delay * 1000)) totalMs=\(totalMs)")
+                let tapActive = lock.withLock { systemTap != nil }
+                AppLog.shared.info("pipeline", "started input=\(input) output=\(output) format=\(fmt) converter=\(converter != nil) aec=\(tapActive) micMs=\(tMic) btDelayMs=\(Int(delay * 1000)) totalMs=\(totalMs)")
             }
         } catch {
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
@@ -209,8 +235,14 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     func stop() {
         let t0 = Date()
         lock.withLock { running = false }
-        rewiring.sync {  // after any recovery in flight, which could otherwise restart an engine stopped here
+        rewiring.sync {  // after any startup or recovery in flight, which could otherwise restart an engine or tap stopped here
             for o in observers { NotificationCenter.default.removeObserver(o) }
+            let tapToStop: SystemAudioTap? = lock.withLock {
+                let t = systemTap
+                systemTap = nil
+                return t
+            }
+            tapToStop?.stop()
             mic.stop()
             out.stop()
         }
@@ -255,6 +287,13 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
             format = f
             converter = (f.sampleRate == 48000 && f.commonFormat == .pcmFormatFloat32) ? nil : AVAudioConverter(from: f, to: mono)
             converter?.downmix = true
+            if converter != nil {
+                // Preallocate up to 4096 input frames converted to 48 kHz so the real-time I/O callback never allocates.
+                let cap = max(AVAudioFrameCount(4096), AVAudioFrameCount(ceil(4096.0 * 48000.0 / max(f.sampleRate, 8000.0))) + 256)
+                convertedBuffer = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: cap)
+            } else {
+                convertedBuffer = nil
+            }
             try objc { mic.connect(mic.inputNode, to: sink, format: f) }
         } else {
             try objc { out.connect(source, to: out.mainMixerNode, format: mono) }
@@ -313,11 +352,17 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     /// Mic I/O thread: its buffer as 48 kHz mono, queued for the worker.
     private func receive(_ list: UnsafePointer<AudioBufferList>, _ count: AVAudioFrameCount) {
         guard let format else { return }
-        var samples: [Float]
         if let converter, let input = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: list, deallocator: nil) {
-            // ponytail: allocates on the I/O thread for mics not at 48 kHz (AirPods); preallocate if it glitches
-            let converted = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity:
-                AVAudioFrameCount(Double(count) * 48000 / format.sampleRate) + 64)!
+            let needed = AVAudioFrameCount(Double(count) * 48000.0 / format.sampleRate) + 64
+            let converted: AVAudioPCMBuffer
+            if let reusable = convertedBuffer, reusable.frameCapacity >= needed {
+                reusable.frameLength = 0
+                converted = reusable
+            } else if let fallback = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: needed) {
+                converted = fallback
+            } else {
+                return
+            }
             // Conversion calls this block synchronously; older SDKs incorrectly mark it @Sendable.
             nonisolated(unsafe) var fed = false
             converter.convert(to: converted, error: nil) { _, status in
@@ -325,13 +370,29 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
                 defer { fed = true }
                 return fed ? nil : input
             }
-            samples = Array(UnsafeBufferPointer(start: converted.floatChannelData![0], count: Int(converted.frameLength)))
+            if let ch0 = converted.floatChannelData?[0], converted.frameLength > 0 {
+                let buf = UnsafeBufferPointer(start: ch0, count: Int(converted.frameLength))
+                lock.withLock {
+                    inFifo.append(contentsOf: buf)
+                    if inFifo.count > Self.maxInQueued { inFifo.removeFirst(inFifo.count - Self.maxInQueued) }
+                }
+            }
         } else {
             let b = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))[0]
             let p = b.mData!.assumingMemoryBound(to: Float.self), n = Int(b.mNumberChannels)  // n > 1: interleaved
-            samples = (0..<Int(count)).map { p[$0 * n] }  // the first channel
+            if n == 1 {
+                let buf = UnsafeBufferPointer(start: p, count: Int(count))
+                lock.withLock {
+                    inFifo.append(contentsOf: buf)
+                    if inFifo.count > Self.maxInQueued { inFifo.removeFirst(inFifo.count - Self.maxInQueued) }
+                }
+            } else {
+                lock.withLock {
+                    for i in 0..<Int(count) { inFifo.append(p[i * n]) }  // the first channel
+                    if inFifo.count > Self.maxInQueued { inFifo.removeFirst(inFifo.count - Self.maxInQueued) }
+                }
+            }
         }
-        lock.withLock { inFifo += samples }
         wake.signal()
     }
 
@@ -347,16 +408,34 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     }
 
     private func work() {
-        defer { recorder?.close() }
+        defer {
+            recorder?.close()
+            if let aec = echoCanceler, aec.promotions > 0 || aec.peakERLEdB > 0 {
+                AppLog.shared.info("aec", "session summary peakERLE=\(String(format: "%.1f", aec.peakERLEdB))dB lastERLE=\(String(format: "%.1f", aec.lastERLEdB))dB promotions=\(aec.promotions)")
+            }
+        }
         while true {
             wake.wait()
-            while let (frame, mix, polishOn) = nextFrame() {
+            while let (rawFrame, mix, polishOn, tap) = nextFrame() {
                 enhancer.mix = mix
                 enhancer.polish.enabled = polishOn
+                var frame = rawFrame
+                if let aec = echoCanceler, let tap {
+                    let ref = tap.pop(count: hop)
+                    if mix > 0 {
+                        if echoWasBypassed {
+                            aec.reset()
+                            echoWasBypassed = false
+                        }
+                        frame = aec.process(mic: frame, ref: ref)
+                    } else {
+                        echoWasBypassed = true
+                    }
+                }
                 let t = Date()
                 let y = (try? enhancer.process(frame)) ?? frame
                 let dt = Date().timeIntervalSince(t)
-                recorder?.append(raw: frame, clean: y)
+                recorder?.append(raw: rawFrame, clean: y)
                 let fill = lock.withLock { outFifo.count }
                 let resampled = drift.process(y, currentFill: fill)
                 lock.withLock {
@@ -370,11 +449,11 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
         }
     }
 
-    private func nextFrame() -> ([Float], Float, Bool)? {
+    private func nextFrame() -> ([Float], Float, Bool, SystemAudioTap?)? {
         lock.withLock {
             guard running, inFifo.count >= hop else { return nil }
             defer { inFifo.removeFirst(hop) }
-            return (Array(inFifo.prefix(hop)), mix, studioPolish)
+            return (Array(inFifo.prefix(hop)), mix, studioPolish, systemTap)
         }
     }
 }

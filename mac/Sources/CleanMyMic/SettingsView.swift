@@ -37,7 +37,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .navigationTitle((pane ?? .cleanup).rawValue)
         }
-        .frame(width: 600, height: 440)
+        .frame(width: 600, height: 520)
     }
 
     @ViewBuilder private var cleanup: some View {
@@ -73,6 +73,17 @@ struct SettingsView: View {
             Toggle("Studio polish", isOn: $controller.studioPolish)
         } footer: {
             Text("Adds gentle broadcast EQ, speech-gated leveling, and low-rumble filtering after cleanup. Peak protection always stays on.")
+        }
+        Section {
+            Toggle("Cancel speaker echo", isOn: $controller.echoCancellation)
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Removes audio playing from your Mac or display speakers so calls hear only your voice. macOS asks once for System Audio Recording permission.")
+                if let warning = controller.echoWarning {
+                    Text(warning)
+                        .foregroundStyle(.orange)
+                }
+            }
         }
     }
 
