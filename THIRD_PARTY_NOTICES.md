@@ -17,4 +17,4 @@ Original CleanMyMic code and documentation use the root [MIT license](LICENSE). 
 
 ## Models and dependencies
 
-Model checkpoints and Core ML packages are excluded from git. Python export dependencies are listed in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock) and retain their own licenses.
+Pre-trained Core ML model weights (`CleanMyMicStudio.mlpackage`) are kept outside git, bundled in the signed installer, and attached to GitHub Releases so users can build from source. Python export dependencies are listed in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock) and retain their own licenses.

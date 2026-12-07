@@ -16,9 +16,13 @@ This verifies the Swift app compiles without installing or launching it.
 
 ## Run a local build
 
-Bundle the app with an exported Core ML model package placed at `models/CleanMyMicStudio.mlpackage` (or pass `MODEL=/path/to/model.mlpackage`).
+Download the pre-trained Core ML model package from the latest GitHub Release into `models/CleanMyMicStudio.mlpackage` (or pass `MODEL=/path/to/model.mlpackage`):
 
 ```sh
+mkdir -p models
+curl -L -o /tmp/CleanMyMicStudio.mlpackage.zip \
+  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.1.mlpackage.zip
+unzip -q /tmp/CleanMyMicStudio.mlpackage.zip -d models
 ./mac/bundle.sh
 ./mac/driver/build.sh
 ./mac/driver/install.sh
@@ -37,7 +41,7 @@ open mac/build/CleanMyMic.app
 3. Allow microphone access when macOS prompts, then try **Mic check** in the CleanMyMic menu with headphones on to compare **Original** and **Cleaned**.
 4. **Ready** means no app is reading from CleanMyMic (your physical mic is released). **In use** means audio is flowing.
 
-The switch at the top right turns cleanup on or off - turning it off passes original audio through without disconnecting the mic. System-wide default input routing is off by default and can be toggled in **Settings > Cleanup**.
+The switch at the top right turns cleanup on or off - turning it off passes original audio through without disconnecting the mic. **Settings > Cleanup** also offers opt-in **Keep Bluetooth headphones in high-quality audio**, opt-in **Cancel speaker echo** (via macOS Core Audio Process Taps), and opt-in system-wide default input routing. **Settings > About > Show Log in Finder** opens the local rotating diagnostics log (`~/Library/Logs/CleanMyMic/cleanmymic.log`, no audio or personal data).
 
 ## Build a `.pkg` installer
 
