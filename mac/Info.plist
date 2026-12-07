@@ -12,5 +12,6 @@
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>CleanMyMic cleans up your microphone before your call and recording apps hear it.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>CleanMyMic listens to your Mac’s speaker playback locally to cancel echo from your microphone. Audio never leaves your Mac.</string>
 </dict>
 </plist>

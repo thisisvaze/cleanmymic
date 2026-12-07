@@ -42,6 +42,10 @@ def check_config():
         assert bundle["BundleOverwriteAction"] == "upgrade"
     with (HERE / "entitlements.plist").open("rb") as file:
         assert plistlib.load(file) == {"com.apple.security.device.audio-input": True}
+    with (HERE.parent / "Info.plist").open("rb") as file:
+        app_plist = plistlib.load(file)
+    assert app_plist.get("NSMicrophoneUsageDescription")
+    assert app_plist.get("NSAudioCaptureUsageDescription")
     subprocess.run(["bash", "-n", str(HERE / "build.sh")], check=True)
     subprocess.run(["sh", "-n", str(HERE / "uninstall.sh")], check=True)
 
@@ -88,6 +92,7 @@ def check_package(package):
             if relative == APP:
                 assert metadata["LSMinimumSystemVersion"] == "15.0"
                 assert metadata["NSMicrophoneUsageDescription"]
+                assert metadata["NSAudioCaptureUsageDescription"]
                 assert (
                     info.get("version")
                     == f"{metadata['CFBundleShortVersionString']}.{metadata['CFBundleVersion']}"
