@@ -9,7 +9,7 @@ A small macOS menu bar app that removes background noise, room echo and nearby v
   </picture>
 </p>
 
-**[Download CleanMyMic 0.2.0 (.pkg)](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.0-arm64.pkg)** · Apple Silicon (M1+), macOS 15+ · **[Hear samples in your browser](https://thisisvaze.github.io/cleanmymic/)**
+**[Download CleanMyMic 0.2.1 (.pkg)](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.1-arm64.pkg)** · Apple Silicon (M1+), macOS 15+ · **[Hear samples in your browser](https://thisisvaze.github.io/cleanmymic/)**
 
 ## How it compares on Mac
 
@@ -43,33 +43,39 @@ Measured on an M5 Pro (macOS 27.2) running CleanMyMic Studio:
 
 | | |
 |---|---|
-| Idle in menu bar | **27 MB** memory · **0.0% CPU** (physical mic fully released) |
-| Active processing | **1.49 ms** per 10 ms frame (Core ML model + Studio Polish DSP, RTF 0.149) |
+| Idle in menu bar | **32 MB** memory · **0.0% CPU** (physical mic released, model kept warm so the first word isn't clipped) |
+| Active processing | **1.49 ms** per 10 ms frame (Core ML model + Studio Polish DSP, RTF 0.149; +0.45 ms with opt-in speaker AEC) |
 | Peak memory in a call | **66 MB** memory footprint |
-| Algorithmic latency | **40 ms** (20 ms window + 20 ms lookahead; 0 ms extra for Studio Polish) |
+| Algorithmic latency | **40 ms** (20 ms window + 20 ms lookahead; 0 ms extra for Studio Polish & speaker AEC) |
 | Size | **20 MB** app (incl. Core ML model) · **21.9 MB** signed & notarized installer |
-| Code | **2,055 lines of Swift**, no Electron, no third-party Swift packages |
+| Code | **3,333 lines of Swift**, no Electron, no third-party Swift packages |
 
 ## What it does
 
 - **Cleanup** - removes fans, typing, room echo, street noise and nearby speakers in real time using an on-device Core ML model, with a transparent preamp for quiet microphones and clock-drift resampling between physical and virtual devices
 - **Studio polish** - optional 0 ms broadcast chain after cleanup: 80 Hz high-pass filter, mouth de-click, dynamic de-plosive, adaptive EQ, 2.8 kHz harshness taming, 6.5 kHz split-band de-esser, speech-gated leveler, fast vocal compressor and an always-on -1 dBTP peak limiter
+- **Keep Bluetooth headphones in high quality** (opt-in) - prevents macOS from flipping AirPods or other Bluetooth headphones into low-quality HFP call mode by steering default input to a wired or built-in mic when available
+- **Speaker echo cancellation** (opt-in) - removes audio playing from your Mac or display speakers before neural cleanup using macOS Core Audio Process Taps (no second virtual driver) and a 200 ms two-path adaptive filter
 - **Stays out of the way** - shows **Ready** when idle and only opens your mic while a call or recording app is actually using CleanMyMic (**In use**). Turning the top switch off passes original audio straight through without disconnecting your mic
 - **Mic check** - hear **Original** vs **Cleaned** in your headphones before joining a call
 
 ## Install
 
-Download [CleanMyMic-0.2.0-arm64.pkg](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.0-arm64.pkg), run the installer (installs the app, virtual microphone driver and Core ML model), restart your Mac so the virtual mic loads, then open **CleanMyMic** from Applications and pick **CleanMyMic** as the mic in Zoom, Meet, Teams or OBS.
+Download [CleanMyMic-0.2.1-arm64.pkg](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.1-arm64.pkg), run the installer (installs the app, virtual microphone driver and Core ML model), restart your Mac so the virtual mic loads, then open **CleanMyMic** from Applications and pick **CleanMyMic** as the mic in Zoom, Meet, Teams or OBS.
 
 Turn your call app's built-in noise suppression off or to Low so it doesn't double-process your voice.
 
 ### Build it yourself
 
-Needs an Apple Silicon Mac (macOS 15+) and Xcode (Swift 6.2+). Model weights (`.mlpackage`) stay outside git - place your exported package at `models/CleanMyMicStudio.mlpackage`, then run:
+Needs an Apple Silicon Mac (macOS 15+) and Xcode (Swift 6.2+). Model weights (`.mlpackage`) stay outside git and are attached to each GitHub Release so you can build and run directly from source:
 
 ```sh
 git clone https://github.com/thisisvaze/cleanmymic.git
 cd cleanmymic
+mkdir -p models
+curl -L -o /tmp/CleanMyMicStudio.mlpackage.zip \
+  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.1.mlpackage.zip
+unzip -q /tmp/CleanMyMicStudio.mlpackage.zip -d models
 ./mac/bundle.sh install
 ./mac/driver/build.sh
 ./mac/driver/install.sh
@@ -99,4 +105,4 @@ With the app installed and running, `swift mac/micgap.swift` times how long the 
 
 ## License
 
-Original code is [MIT licensed](LICENSE). The virtual audio driver builds from [BlackHole](https://github.com/ExistentialAudio/BlackHole) (GPL-3.0) and `model/dfn3.py` adapts layers from [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Original code is [MIT licensed](LICENSE). Pre-trained `CleanMyMicStudio.mlpackage` weights are bundled in the signed installer and attached to each GitHub Release for building from source. The virtual audio driver builds from [BlackHole](https://github.com/ExistentialAudio/BlackHole) (GPL-3.0) and `model/dfn3.py` adapts layers from [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
