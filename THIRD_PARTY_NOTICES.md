@@ -12,8 +12,8 @@ Original CleanMyMic code and documentation use the root [MIT license](LICENSE). 
 
 ## Sample audio (`docs/audio/`)
 
-- Conference room and office excerpts are from the Stanford DAPS (Device and Produced Speech) dataset (Gautham J. Mysore, 2015), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: excerpting, loudness matching, AAC encoding, and labeled model processing.
-- Classroom excerpt is from the RealMAN dataset, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: excerpting, loudness matching, AAC encoding, and labeled model processing.
+- `open_office-*.m4a` (`work/175.wav`) and `call_center-*.m4a` (`call_center/061.wav`) are excerpts from the [Krisp-AI Voice Isolation Benchmark Dataset](https://huggingface.co/datasets/Krisp-AI/VoiceIsolation-Benchmark-Dataset), licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Changes: excerpting, delay alignment, active-speech loudness matching, AAC encoding, and labeled model processing. The original creators do not endorse CleanMyMic.
+- `keyboard-*.m4a` mixes narration from [LibriSpeech 5703-47212-0000](https://librosa.org/data/audio/5703-47212-0000.hq.ogg) (*The Ashiel Mystery*, narrated by Garth Comira; LibriSpeech by Vassil Panayotov, Guoguo Chen, Daniel Povey, and Sanjeev Khudanpur, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) with [typing on laptop keyboard 1.wav](https://freesound.org/people/Sorinious_Genious/sounds/561102/) by Sorinious_Genious ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Changes: excerpting, resampling, mixing, delay alignment, active-speech loudness matching, AAC encoding, and labeled model processing.
 
 ## Models and dependencies
 
