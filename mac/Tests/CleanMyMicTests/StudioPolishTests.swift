@@ -194,6 +194,40 @@ import Testing
     #expect(outClickPeak < inClickPeak * 0.75)  // sharp saliva click attenuated cleanly
 }
 
+@Test func mouthDeClickDoesNotModulateActiveConsonantSpeech() {
+    var polish = StudioPolish(enabled: true)
+    // Active speech with a smooth Hann-windowed 4.5 kHz consonant burst (input has negligible >12 kHz energy)
+    var samples = [Float](repeating: 0, count: 14_400)
+    for i in 0..<samples.count {
+        let t = Double(i) / 48_000
+        let body = 0.045 * sin(2 * Double.pi * 300 * t) + 0.03 * sin(2 * Double.pi * 1000 * t)
+        let burst: Double
+        if i >= 9600 && i < 10_080 {
+            let w = 0.5 * (1 - cos(2 * Double.pi * Double(i - 9600) / 480.0))
+            burst = 0.035 * w * sin(2 * Double.pi * 4500 * t)
+        } else {
+            burst = 0
+        }
+        samples[i] = Float(body + burst)
+    }
+    polish.process(&samples)
+    // Cascaded 4th-order 12 kHz HPF isolates intermodulation distortion above 12 kHz
+    var hpf1 = Biquad.highPass(frequency: 12_000, sampleRate: 48_000)
+    var hpf2 = Biquad.highPass(frequency: 12_000, sampleRate: 48_000)
+    var hiPow = 0.0
+    var totPow = 0.0
+    for i in 0..<samples.count {
+        let s = Double(samples[i])
+        let h = hpf2.process(hpf1.process(s))
+        if i >= 9600 && i < 10_080 {
+            hiPow += h * h
+            totPow += s * s
+        }
+    }
+    let ratioDB = 10 * log10((hiPow + 1e-18) / (totPow + 1e-18))
+    #expect(ratioDB < -45.0)  // no audio-rate ring modulation artifacts above 12 kHz
+}
+
 @Test func dynamicDePlosiveAndHarshnessTamerSmoothSpikesWithoutKillingMidband() {
     // 115 Hz air-puff plosive burst vs 500 Hz vowel at same level
     var p1 = StudioPolish(enabled: true)

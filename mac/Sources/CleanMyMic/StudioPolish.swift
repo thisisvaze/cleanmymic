@@ -433,7 +433,7 @@ nonisolated struct StudioPolish {
                     if speechSamples < 480_000 { speechSamples += 1 }
                 }
 
-                // 0a) Real-time Mouth De-click: complementary 2.5 kHz split softens sub-2 ms saliva/lip clicks cleanly
+                // 0a) Real-time Mouth De-click: softens isolated sub-2 ms wet saliva clicks in quiet gaps without touching speech consonants
                 clickLP += clickLPAlpha * (x - clickLP)
                 let hiClick = x - clickLP
                 let aHi = abs(hiClick)
@@ -441,8 +441,8 @@ nonisolated struct StudioPolish {
                 clickFast = cfCoeff * clickFast + (1 - cfCoeff) * aHi
                 clickSlow = clickSlowAlpha * clickSlow + (1 - clickSlowAlpha) * aHi
                 let targetClick: Double
-                if clickFast > 0.004 && clickFast < 0.14 && rms < 0.09 && clickFast > 3.2 * max(clickSlow, 0.0005) {
-                    let ratio = (clickFast / max(clickSlow, 0.0005) - 3.2) / 3.0
+                if clickFast > 0.005 && clickFast < 0.14 && midEnv < 0.008 && rms < 0.020 && clickFast > 5.0 * max(clickSlow, 0.0005) {
+                    let ratio = (clickFast / max(clickSlow, 0.0005) - 5.0) / 3.0
                     targetClick = min(0.78, max(0.0, ratio * 0.78))
                 } else {
                     targetClick = 0

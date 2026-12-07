@@ -133,7 +133,7 @@ final class Controller {
         noiseRemoval = defaults.object(forKey: "enabled") as? Bool ?? true
         inputUID = defaults.string(forKey: "input") ?? ""
         strength = defaults.object(forKey: "strength") as? Double ?? 1
-        studioPolish = defaults.object(forKey: "studioPolish") as? Bool ?? true
+        studioPolish = defaults.object(forKey: "studioPolish") as? Bool ?? false
         echoCancellation = defaults.object(forKey: "echoCancellation") as? Bool ?? false
         let fallback = preferredDefaultModel(in: models)
         let saved = defaults.string(forKey: "model") ?? fallback

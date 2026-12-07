@@ -32,7 +32,9 @@ jobs:
       - name: Check Python syntax
         run: uv run --locked python -m compileall -q model
       - name: Check streaming model parity
-        run: uv run --locked model/dfn3_studio.py
+        run: |
+          uv run --locked model/dfn3_studio.py
+          uv run --locked model/dfn3_fused.py
       - name: Build Mac app
         run: swift build -c release --package-path mac
       - name: Run Swift tests

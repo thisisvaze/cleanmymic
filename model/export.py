@@ -17,6 +17,7 @@ import numpy as np
 import torch
 
 import dfn3
+import dfn3_fused
 import dfn3_studio
 from dfn3 import BINS
 
@@ -112,11 +113,19 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("ckpt", help="checkpoint (.pt or .ckpt.best)")
     ap.add_argument("out", help="output .mlpackage path")
+    ap.add_argument(
+        "--fuse",
+        metavar="GUIDE_CKPT",
+        help="nearby-voice DFN3 checkpoint to fuse with a stock DFN3 clean branch",
+    )
     ap.add_argument("--precision", choices=("fp32", "mixed"), default="fp32")
     ap.add_argument("--no-bench", action="store_true")
     args = ap.parse_args()
 
-    if ".ckpt" in args.ckpt:
+    if args.fuse:
+        model = dfn3_fused.load(args.ckpt, args.fuse)
+        engine = "CleanMyMic"
+    elif ".ckpt" in args.ckpt:
         model = dfn3.load(args.ckpt)
         engine = "DeepFilterNet3" if args.ckpt.endswith(".best") else "CleanMyMic"
     else:

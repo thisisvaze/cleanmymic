@@ -132,7 +132,7 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     var echoTapActive: Bool { lock.withLock { systemTap != nil } }
 
     /// onError: a device change the pipeline could not recover from (on some background thread).
-    init(model: URL, input: AudioDeviceID, output: AudioDeviceID, mix: Float, studioPolish: Bool = true,
+    init(model: URL, input: AudioDeviceID, output: AudioDeviceID, mix: Float, studioPolish: Bool = false,
          echoCancellation: Bool = false, saveTakesDir: URL? = nil, micName: String = "mic", modelName: String = "model",
          onError: @escaping @Sendable (String) -> Void) throws {
         let enhancer = try Enhancer(model)

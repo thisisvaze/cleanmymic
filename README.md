@@ -90,6 +90,8 @@ unzip -q /tmp/CleanMyMicStudio.mlpackage.zip -d models
 ```sh
 uv sync --locked
 uv run --locked model/export.py path/to/checkpoint.pt models/CleanMyMicStudio.mlpackage
+# Or fuse a stock DeepFilterNet3 clean branch with a nearby-voice guide checkpoint:
+uv run --locked model/export.py path/to/model_120.ckpt.best models/CleanMyMicStudio.mlpackage --fuse path/to/guide.pt
 ```
 
 ## Tests
@@ -97,6 +99,7 @@ uv run --locked model/export.py path/to/checkpoint.pt models/CleanMyMicStudio.ml
 ```sh
 swift test --package-path mac
 uv run --locked model/dfn3_studio.py
+uv run --locked model/dfn3_fused.py
 python3 mac/installer/verify.py
 ./mac/live.sh models/CleanMyMicStudio.mlpackage --check-bypass
 ```
