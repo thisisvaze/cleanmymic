@@ -9,7 +9,7 @@ A small macOS menu bar app that removes background noise, room echo and nearby v
   </picture>
 </p>
 
-**[Download CleanMyMic 0.2.1 (.pkg)](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.1-arm64.pkg)** · Apple Silicon (M1+), macOS 15+ · **[Hear samples in your browser](https://thisisvaze.github.io/cleanmymic/)**
+**[Download CleanMyMic 0.2.2 (.pkg)](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.2-arm64.pkg)** · Apple Silicon (M1+), macOS 15+ · **[Hear samples in your browser](https://thisisvaze.github.io/cleanmymic/)**
 
 ## How it compares on Mac
 
@@ -43,12 +43,12 @@ Measured on an M5 Pro (macOS 27.2) running CleanMyMic Studio:
 
 | | |
 |---|---|
-| Idle in menu bar | **32 MB** memory · **0.0% CPU** (physical mic released, model kept warm so the first word isn't clipped) |
-| Active processing | **1.49 ms** per 10 ms frame (Core ML model + Studio Polish DSP, RTF 0.149; +0.45 ms with opt-in speaker AEC) |
+| Idle in menu bar | **30 MB** memory · **0.0% CPU** (physical mic released, model kept warm so the first word isn't clipped) |
+| Active processing | **0.64 ms** per 10 ms frame (Core ML model, RTF 0.064; 0.97 ms with opt-in Studio Polish; +0.45 ms with opt-in speaker AEC) |
 | Peak memory in a call | **66 MB** memory footprint |
 | Algorithmic latency | **40 ms** (20 ms window + 20 ms lookahead; 0 ms extra for Studio Polish & speaker AEC) |
-| Size | **20 MB** app (incl. Core ML model) · **21.9 MB** signed & notarized installer |
-| Code | **3,333 lines of Swift**, no Electron, no third-party Swift packages |
+| Size | **19 MB** app (incl. Core ML model) · **20.7 MB** signed & notarized installer |
+| Code | **3,348 lines of Swift**, no Electron, no third-party Swift packages |
 
 ## What it does
 
@@ -61,7 +61,7 @@ Measured on an M5 Pro (macOS 27.2) running CleanMyMic Studio:
 
 ## Install
 
-Download [CleanMyMic-0.2.1-arm64.pkg](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.1-arm64.pkg), run the installer (installs the app, virtual microphone driver and Core ML model), restart your Mac so the virtual mic loads, then open **CleanMyMic** from Applications and pick **CleanMyMic** as the mic in Zoom, Meet, Teams or OBS.
+Download [CleanMyMic-0.2.2-arm64.pkg](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.2-arm64.pkg), run the installer (installs the app, virtual microphone driver and Core ML model), restart your Mac so the virtual mic loads, then open **CleanMyMic** from Applications and pick **CleanMyMic** as the mic in Zoom, Meet, Teams or OBS.
 
 Turn your call app's built-in noise suppression off or to Low so it doesn't double-process your voice.
 
@@ -74,7 +74,7 @@ git clone https://github.com/thisisvaze/cleanmymic.git
 cd cleanmymic
 mkdir -p models
 curl -L -o /tmp/CleanMyMicStudio.mlpackage.zip \
-  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.1.mlpackage.zip
+  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.2.mlpackage.zip
 unzip -q /tmp/CleanMyMicStudio.mlpackage.zip -d models
 ./mac/bundle.sh install
 ./mac/driver/build.sh
