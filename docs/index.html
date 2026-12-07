@@ -3,49 +3,43 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>CleanMyMic — Offline mic cleanup &amp; studio polish for Mac</title>
-<meta name="description" content="Open-source macOS menu bar app that removes background noise, room echo, and nearby voices from your mic locally on Apple Silicon — no account, no cloud.">
+<title>CleanMyMic - offline mic noise removal for Mac</title>
+<meta name="description" content="A small macOS menu bar app that removes background noise, room echo, and nearby voices from your microphone in Zoom, Meet, Teams, and OBS. Runs locally on Apple Silicon with no account.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Cg fill='none' stroke='%23fafafa' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 17a2 2 0 0 0 2-2v-3a2 2 0 0 1 4 0v10a2 2 0 0 0 4 0V9a2 2 0 0 1 4 0v10a2 2 0 0 0 4 0v-2a2 2 0 0 1 2-2'/%3E%3C/g%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tokens.css">
-<script>
-(() => {
-  try {
-    const saved = localStorage.getItem("cmm-theme");
-    if (saved === "light" || saved === "dark") {
-      document.documentElement.setAttribute("data-theme", saved);
-    }
-  } catch (_) {}
-})();
-</script>
 <style>
-/* Hallmark · genre: modern-minimal · macrostructure: workbench · theme: zinc-studio · nav: N9 · footer: Ft2 */
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
-
 *, *::before, *::after { box-sizing: border-box; }
 html, body {
   margin: 0;
   padding: 0;
   overflow-x: clip;
   background: var(--color-bg);
-  color: var(--color-fg);
+  color: var(--color-ink);
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  scroll-behavior: smooth;
+  text-rendering: optimizeLegibility;
 }
 img, svg { display: block; max-width: 100%; }
 img { height: auto; }
-a { color: inherit; text-decoration: none; }
-code, pre, kbd { font-family: var(--font-mono); }
-
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+p, li { text-wrap: pretty; }
+h1, h2, h3 {
+  font-family: var(--font-display);
+  font-style: normal;
+  margin: 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  text-wrap: balance;
+}
 :focus-visible {
-  outline: 2px solid var(--color-ring);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -53,356 +47,205 @@ code, pre, kbd { font-family: var(--font-mono); }
   width: 100%;
   max-width: var(--page-max);
   margin-inline: auto;
-  padding-inline: var(--page-gutter);
+  padding-inline: max(var(--page-gutter), env(safe-area-inset-left)) max(var(--page-gutter), env(safe-area-inset-right));
 }
 
-/* ── Navbar (N9 hairline minimal) ─────────────────────────────────────── */
-.nav-bar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  background: var(--color-nav-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--color-border);
-}
-.nav-inner {
-  height: 58px;
+/* Header */
+.nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  padding-block: 22px;
+  border-bottom: 1px solid var(--color-rule);
 }
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-weight: 600;
-  font-size: 15px;
+.wordmark {
+  font-weight: 700;
+  font-size: 16px;
   letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-.brand-mark {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-sm);
-  background: var(--color-primary);
-  color: var(--color-primary-fg);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.brand-ver {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--color-fg-muted);
-  background: var(--color-muted-surface);
-  border: 1px solid var(--color-border);
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
+  text-decoration: none;
   white-space: nowrap;
 }
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 4px;
-}
-.nav-link {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--color-fg-secondary);
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  white-space: nowrap;
-  transition: color 140ms ease, background-color 140ms ease;
-}
-.nav-link:hover {
-  color: var(--color-fg);
-  background: var(--color-muted-surface);
-}
-.nav-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-@media (max-width: 780px) {
-  .nav-links { display: none; }
-}
-@media (max-width: 460px) {
-  .brand-ver { display: none; }
-  .nav-dl { display: none; }
-}
-
-/* ── shadcn Buttons, Badges & Keys ────────────────────────────────────── */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 18px;
-  border-radius: var(--radius-md);
-  font-family: var(--font-body);
+  gap: clamp(12px, 3vw, 22px);
   font-size: 14px;
-  font-weight: 500;
-  line-height: 1;
+  color: var(--color-ink-2);
+}
+.nav-links a {
+  text-decoration: none;
   white-space: nowrap;
-  cursor: pointer;
-  border: 1px solid transparent;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 80ms ease, box-shadow 140ms ease;
+  transition: color var(--dur-fast) var(--ease-out);
 }
-.btn:active { transform: translateY(1px); }
-.btn-primary {
-  background: var(--color-primary);
-  color: var(--color-primary-fg);
-  box-shadow: var(--shadow-xs);
-}
-.btn-primary:hover { background: var(--color-primary-hover); }
-.btn-outline {
-  background: var(--color-card);
-  color: var(--color-fg);
-  border-color: var(--color-border);
-  box-shadow: var(--shadow-xs);
-}
-.btn-outline:hover {
-  background: var(--color-muted-surface);
-  border-color: var(--color-border-strong);
-}
-.btn-ghost {
-  background: transparent;
-  color: var(--color-fg-secondary);
-}
-.btn-ghost:hover {
-  background: var(--color-muted-surface);
-  color: var(--color-fg);
-}
-.btn-sm {
-  height: 32px;
-  padding: 0 12px;
-  font-size: 13px;
-  border-radius: var(--radius-sm);
-}
-.btn-xs {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-  border-radius: var(--radius-sm);
-}
-.btn-icon {
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border-radius: var(--radius-sm);
-}
-.btn-lg {
-  height: 44px;
-  padding: 0 20px;
-  font-size: 14.5px;
+.nav-links a:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
 }
 
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 24px;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.2;
-  white-space: nowrap;
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
-  color: var(--color-fg-secondary);
-}
-.badge-mono {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-}
-.badge-positive {
-  border-color: transparent;
-  background: var(--color-positive-soft);
-  color: var(--color-positive);
-}
-.badge-signal {
-  border-color: var(--color-signal-border);
-  background: var(--color-signal-soft);
-  color: var(--color-signal);
-}
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-  background: var(--color-positive);
-  flex-shrink: 0;
-}
-
-.kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-bg);
-  color: var(--color-fg-muted);
-  box-shadow: 0 1px 0 var(--color-border);
-  white-space: nowrap;
-}
-
-/* ── Hero ─────────────────────────────────────────────────────────────── */
+/* Hero */
 .hero {
-  padding-block: clamp(40px, 5.5vw, 72px) clamp(40px, 5vw, 64px);
-}
-.hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: clamp(28px, 5vw, 56px);
   align-items: center;
+  padding-block: clamp(40px, 6vw, 72px) clamp(40px, 5vw, 60px);
 }
-@media (max-width: 840px) {
-  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 780px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
 }
 .hero-copy { min-width: 0; }
-.hero-badge {
-  max-width: 100%;
-  white-space: normal;
-}
 .hero h1 {
-  margin: 16px 0 0;
-  font-family: var(--font-display);
-  font-style: normal;
-  font-size: clamp(2.1rem, 3.6vw + 0.85rem, 3.35rem);
+  font-size: clamp(2rem, 3.2vw + 0.9rem, 3rem);
   font-weight: 700;
-  line-height: 1.06;
-  letter-spacing: -0.036em;
-  overflow-wrap: anywhere;
-  min-width: 0;
+  line-height: 1.08;
+  letter-spacing: -0.032em;
+  max-width: 15ch;
 }
-.hero-lede {
-  margin: 18px 0 0;
-  font-size: clamp(15.5px, 0.45vw + 14.5px, 17.5px);
-  line-height: 1.56;
-  color: var(--color-fg-secondary);
-  max-width: 48ch;
+.lede {
+  margin: 16px 0 0;
+  font-size: clamp(16px, 0.4vw + 15px, 18px);
+  line-height: 1.5;
+  color: var(--color-ink-2);
+  max-width: 44ch;
 }
-.hero-cta {
+.cta-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  align-items: center;
+  gap: 12px 20px;
   margin-top: 24px;
 }
-.hero-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-top: 18px;
-  font-size: 12.5px;
-  color: var(--color-fg-muted);
-}
-.hero-meta-item {
+.btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: var(--radius-pill);
+  background: var(--color-btn);
+  color: var(--color-btn-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
   white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out), transform 80ms var(--ease-out);
 }
-.hero-visual {
+.btn:hover { background: var(--color-btn-hover); }
+.btn:active { transform: translateY(1px); }
+.link-secondary {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-ink-2);
+  text-decoration: underline;
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.link-secondary:hover { color: var(--color-ink); }
+.hero-notes {
+  margin-top: 16px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--color-ink-3);
+  max-width: 46ch;
+}
+.hero-notes p { margin: 0; }
+.hero-notes p + p { margin-top: 4px; }
+.hero-shot {
   margin: 0;
   min-width: 0;
-  display: flex;
-  justify-content: center;
 }
-.hero-frame {
+.hero-shot img {
   width: 100%;
-  max-width: 430px;
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--color-border);
-  overflow: hidden;
-  background: var(--color-card);
-  box-shadow: var(--shadow-shot);
-}
-.hero-frame img {
-  width: 100%;
-  display: block;
+  max-width: 420px;
+  margin-inline: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-rule);
 }
 
-/* ── Sections ─────────────────────────────────────────────────────────── */
+/* Sections */
 section {
-  padding-block: clamp(44px, 6vw, 72px);
-  border-top: 1px solid var(--color-border);
+  padding-block: clamp(40px, 5.5vw, 64px);
+  border-top: 1px solid var(--color-rule);
 }
-.sec-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px 24px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
-}
-.sec-head-copy { min-width: 0; max-width: 60ch; }
-.sec-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-fg-muted);
-  margin: 0 0 8px;
-}
-h2 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-style: normal;
-  font-size: clamp(1.5rem, 1.5vw + 1.05rem, 2.05rem);
-  font-weight: 650;
-  letter-spacing: -0.028em;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-  min-width: 0;
+section h2 {
+  font-size: clamp(1.375rem, 1.2vw + 1rem, 1.75rem);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
 }
 .sec-sub {
   margin: 8px 0 0;
   font-size: 15px;
-  color: var(--color-fg-secondary);
-  line-height: 1.55;
-}
-@media (max-width: 680px) {
-  .sec-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+  color: var(--color-ink-2);
+  max-width: 58ch;
 }
 
-/* ── shadcn Card ──────────────────────────────────────────────────────── */
-.card {
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+/* Audio comparison player */
+.player {
+  margin-top: 22px;
+  border: 1px solid var(--color-rule);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  background: var(--color-bg);
+}
+.player-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--color-rule);
+}
+.scene-tabs {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.scene-tab {
+  appearance: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 13px 0 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.scene-tab:hover { color: var(--color-ink); }
+.scene-tab[aria-selected="true"] {
+  color: var(--color-ink);
+  font-weight: 600;
+  border-bottom-color: var(--color-ink);
 }
 
-/* ── shadcn Switch ────────────────────────────────────────────────────── */
-.switch-row {
+.blind-controls {
   display: inline-flex;
   align-items: center;
-  padding: 6px 12px 6px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
-  box-shadow: var(--shadow-xs);
-  user-select: none;
-  white-space: nowrap;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  gap: 12px;
+  padding-block: 8px;
 }
-.switch-row:hover { border-color: var(--color-border-strong); }
+.reveal-link {
+  appearance: none;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  white-space: nowrap;
+  display: none;
+}
+.reveal-link.show { display: inline; }
 .switch-btn {
   appearance: none;
   border: 0;
@@ -410,26 +253,21 @@ h2 {
   background: transparent;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font: inherit;
-  color: inherit;
+  font-size: 13.5px;
+  color: var(--color-ink-2);
   cursor: pointer;
+  white-space: nowrap;
 }
-.switch-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-fg);
-}
+.switch-btn:hover { color: var(--color-ink); }
 .switch-track {
   position: relative;
-  width: 36px;
+  width: 34px;
   height: 20px;
   border-radius: var(--radius-pill);
-  background: var(--color-border-strong);
-  transition: background-color 160ms ease;
+  background: var(--color-rule-strong);
+  transition: background-color var(--dur-fast) var(--ease-out);
   flex-shrink: 0;
 }
 .switch-thumb {
@@ -439,224 +277,68 @@ h2 {
   width: 16px;
   height: 16px;
   border-radius: var(--radius-pill);
-  background: var(--color-card);
-  box-shadow: var(--shadow-xs);
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--color-surface-raised);
+  transition: transform var(--dur-fast) var(--ease-out);
 }
-.switch-btn[aria-checked="true"] .switch-track {
-  background: var(--color-signal);
-}
-.switch-btn[aria-checked="true"] .switch-thumb {
-  transform: translateX(16px);
-}
+.switch-btn[aria-checked="true"] .switch-track { background: var(--color-accent); }
+.switch-btn[aria-checked="true"] .switch-thumb { transform: translateX(14px); }
 
-/* ── shadcn Tabs ──────────────────────────────────────────────────────── */
-.tabs-list {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px;
-  border-radius: var(--radius-md);
-  background: var(--color-muted-surface);
-  border: 1px solid var(--color-border);
-  max-width: 100%;
-}
-.tab-trigger {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--color-fg-secondary);
-  font-family: var(--font-body);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
-}
-.tab-trigger:hover { color: var(--color-fg); }
-.tab-trigger[aria-selected="true"] {
-  background: var(--color-card);
-  color: var(--color-fg);
-  box-shadow: var(--shadow-xs);
-}
-.tab-short { display: none; }
-@media (max-width: 580px) {
-  .wb-top .tabs-list {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    width: 100%;
-  }
-  .install-top .tabs-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-  }
-  .wb-top .tab-trigger,
-  .install-top .tab-trigger {
-    padding: 7px 6px;
-    font-size: 12.5px;
-  }
-  .tab-long { display: none; }
-  .tab-short { display: inline; }
-}
-
-/* ── Studio Audio Workbench (#hear) ───────────────────────────────────── */
-.workbench {
-  overflow: hidden;
-  border-radius: var(--radius-xl);
-}
-.wb-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  flex-wrap: wrap;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-}
-.wb-scene-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--color-fg-muted);
-  white-space: nowrap;
-}
-.wb-body {
-  padding: 20px;
+.player-stage {
+  padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 @media (max-width: 520px) {
-  .wb-top { padding: 12px 14px; }
-  .wb-body { padding: 14px; }
-  .wb-foot { padding: 12px 14px; }
+  .player-bar { padding: 0 14px; }
+  .player-stage { padding: 14px; }
 }
-
-/* Waveform Transport Deck */
-.deck {
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  overflow: hidden;
-}
-.deck-hud {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-card);
-  font-size: 12px;
-}
-.deck-now {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 500;
-  color: var(--color-fg);
-  min-width: 0;
-}
-.deck-live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-  background: var(--color-border-strong);
-  flex-shrink: 0;
-  transition: background-color 140ms ease;
-}
-.deck-live-dot.playing {
-  background: var(--color-signal);
-  box-shadow: 0 0 0 3px var(--color-signal-soft);
-}
-.deck-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 11.5px;
-  color: var(--color-fg-muted);
-  white-space: nowrap;
-}
-.deck-legend.hidden { display: none; }
-.leg-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.leg-swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--color-bar-played-cmm);
-}
-.leg-swatch.ghost {
-  background: var(--color-bar-ghost);
-  border: 1px solid var(--color-border-strong);
-}
-.leg-swatch.neutral {
-  background: var(--color-bar-played);
-}
-
-.deck-main {
+.transport {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 16px;
-  padding: 14px 16px;
+  gap: 14px;
 }
-@media (max-width: 640px) {
-  .deck-main {
+.time-readout {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-2);
+  white-space: nowrap;
+  min-width: 96px;
+  text-align: right;
+}
+@media (max-width: 480px) {
+  .transport {
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 12px;
-    padding: 12px 14px;
+    gap: 10px 12px;
   }
-  .deck-controls-right {
+  .time-readout {
     grid-column: 1 / -1;
-    flex-direction: row !important;
-    align-items: center !important;
-    justify-content: space-between;
-    padding-top: 8px;
-    border-top: 1px solid var(--color-border);
+    min-width: 0;
   }
 }
-.play-circle {
-  width: 46px;
-  height: 46px;
+.play-btn {
+  width: 42px;
+  height: 42px;
   border-radius: var(--radius-pill);
   border: 0;
-  background: var(--color-primary);
-  color: var(--color-primary-fg);
+  background: var(--color-btn);
+  color: var(--color-btn-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  box-shadow: var(--shadow-sm);
-  transition: background-color 140ms ease, transform 80ms ease, box-shadow 140ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out), transform 80ms var(--ease-out);
 }
-.play-circle:hover { background: var(--color-primary-hover); }
-.play-circle:active { transform: scale(0.96); }
-.play-circle.is-playing {
-  background: var(--color-signal);
-  color: var(--color-primary-fg);
-  box-shadow: 0 0 0 4px var(--color-signal-soft);
-}
+.play-btn:hover { background: var(--color-btn-hover); }
+.play-btn:active { transform: scale(0.96); }
 
 .wave-wrap {
   position: relative;
   width: 100%;
-  height: 76px;
+  height: 70px;
   min-width: 0;
   cursor: pointer;
   user-select: none;
@@ -667,334 +349,138 @@ h2 {
   width: 100%;
   height: 100%;
 }
-.wave-tip {
-  position: absolute;
-  top: -4px;
-  transform: translate(-50%, -100%);
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-  background: var(--color-primary);
-  color: var(--color-primary-fg);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 100ms ease;
-  white-space: nowrap;
-}
-.wave-tip.show { opacity: 1; }
 
-.deck-controls-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  min-width: 96px;
-}
-.deck-time-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.deck-time {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-fg);
-  white-space: nowrap;
-}
-.restart-btn {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
-  color: var(--color-fg-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
-}
-.restart-btn:hover {
-  color: var(--color-fg);
-  background: var(--color-muted-surface);
-  border-color: var(--color-border-strong);
-}
-.deck-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--color-fg-muted);
-  white-space: nowrap;
-}
-@media (max-width: 500px) {
-  .deck-hint { display: none; }
-  .deck-time-row {
-    width: 100%;
-    justify-content: space-between;
-  }
-}
-
-/* 3-Column Radio Track Selector */
-.track-grid {
+/* Native macOS-style segmented track selector */
+.segmented {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-@media (max-width: 700px) {
-  .track-grid { grid-template-columns: minmax(0, 1fr); }
-}
-.track-card {
-  position: relative;
-  appearance: none;
-  text-align: left;
-  font-family: var(--font-body);
-  padding: 14px 16px;
+  gap: 3px;
+  padding: 3px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-card);
-  color: var(--color-fg);
+  background: var(--color-surface);
+}
+.seg-btn {
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 9px 10px;
   cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
-}
-.track-card:hover {
-  background: var(--color-card-hover);
-  border-color: var(--color-border-strong);
-}
-.track-card[aria-checked="true"] {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 1px var(--color-primary), var(--shadow-xs);
-  background: var(--color-bg-subtle);
-}
-.track-card[aria-checked="true"].is-cmm {
-  border-color: var(--color-signal);
-  box-shadow: 0 0 0 1px var(--color-signal), var(--shadow-xs);
-  background: var(--color-signal-soft);
-}
-.track-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.track-title-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.radio-dot {
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-pill);
-  border: 1.5px solid var(--color-border-strong);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
-  transition: border-color 140ms ease;
-}
-.radio-dot::after {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  transition: background-color 140ms ease, transform 140ms ease;
-  transform: scale(0.4);
-}
-.track-card[aria-checked="true"] .radio-dot {
-  border-color: var(--color-primary);
-}
-.track-card[aria-checked="true"] .radio-dot::after {
-  background: var(--color-primary);
-  transform: scale(1);
-}
-.track-card[aria-checked="true"].is-cmm .radio-dot {
-  border-color: var(--color-signal);
-}
-.track-card[aria-checked="true"].is-cmm .radio-dot::after {
-  background: var(--color-signal);
-}
-.track-name {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  gap: 6px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.track-desc {
-  font-size: 12.5px;
-  color: var(--color-fg-secondary);
-  padding-left: 24px;
-  line-height: 1.4;
+.seg-btn:hover { color: var(--color-ink); }
+.seg-btn[aria-checked="true"] {
+  background: var(--color-surface-raised);
+  color: var(--color-ink);
+  font-weight: 600;
 }
-.track-tag {
-  margin-top: 2px;
-  padding-left: 24px;
+.seg-key {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--color-fg-muted);
+  font-weight: 400;
+  color: var(--color-ink-3);
 }
-.track-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+.seg-short { display: none; }
+@media (max-width: 560px) {
+  .seg-key { display: none; }
+  .seg-btn { font-size: 13px; padding: 8px 6px; }
 }
-
-/* Equalizer pulse bars on active playing track */
-.eq-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 12px;
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-.eq-bars.active { opacity: 1; }
-.eq-bars span {
-  width: 2.5px;
-  border-radius: var(--radius-pill);
-  background: var(--color-primary);
-  height: 4px;
-}
-.track-card.is-cmm .eq-bars span { background: var(--color-signal); }
-.eq-bars.active span:nth-child(1) { animation: eq 0.65s ease-in-out infinite alternate; }
-.eq-bars.active span:nth-child(2) { animation: eq 0.45s ease-in-out 0.15s infinite alternate; }
-.eq-bars.active span:nth-child(3) { animation: eq 0.75s ease-in-out 0.3s infinite alternate; }
-@keyframes eq {
-  from { height: 3px; }
-  to { height: 12px; }
+@media (max-width: 420px) {
+  .seg-full { display: none; }
+  .seg-short { display: inline; }
 }
 
-.blind-banner {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-signal-border);
-  background: var(--color-signal-soft);
-  font-size: 13px;
-  color: var(--color-fg);
-}
-.blind-banner.show { display: flex; }
-.blind-banner.revealed {
-  border-color: var(--color-border);
-  background: var(--color-bg-subtle);
-}
-.blind-banner-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.wb-foot {
+.player-note {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  color: var(--color-ink-3);
   display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
   flex-wrap: wrap;
-  padding: 12px 20px;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  font-size: 12px;
-  color: var(--color-fg-muted);
+}
+.reveal-note {
+  color: var(--color-ink);
+  font-weight: 500;
 }
 
-/* ── Feature Grid (#features) ─────────────────────────────────────────── */
-.feat-grid {
+/* Details + Footprint split */
+.details-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  gap: clamp(32px, 5vw, 64px);
+  align-items: start;
 }
-@media (max-width: 720px) {
-  .feat-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 760px) {
+  .details-grid { grid-template-columns: minmax(0, 1fr); }
 }
-.feat-card {
-  padding: 20px 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  transition: border-color 160ms ease;
+.cap-list {
+  list-style: none;
+  margin: 20px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 20px;
 }
-.feat-card:hover { border-color: var(--color-border-strong); }
-.feat-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.icon-well {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  color: var(--color-fg);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.feat-card h3 {
-  margin: 0;
+.cap-list h3 {
   font-size: 15.5px;
   font-weight: 600;
-  letter-spacing: -0.015em;
-  font-style: normal;
+  letter-spacing: -0.01em;
 }
-.feat-card p {
-  margin: 0;
-  font-size: 13.8px;
-  color: var(--color-fg-secondary);
-  line-height: 1.55;
-}
-.dsp-chain {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 2px;
-}
-.dsp-pill {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--color-fg-muted);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xs);
-  padding: 2px 6px;
-  white-space: nowrap;
+.cap-list p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--color-ink-2);
+  max-width: 52ch;
 }
 
-/* ── Comparison Table & Visual Benchmarks (#compare) ──────────────────── */
-.compare-stack {
+.spec-list {
+  margin: 20px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--color-rule);
+}
+.spec-list div {
   display: flex;
-  flex-direction: column;
-  gap: 18px;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding-block: 11px;
+  border-bottom: 1px solid var(--color-rule);
+  font-size: 14.5px;
 }
-.scroll-hint {
-  display: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--color-fg-muted);
-  margin-bottom: -10px;
+.spec-list dt { color: var(--color-ink-2); }
+.spec-list dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
-@media (max-width: 680px) {
-  .scroll-hint { display: block; }
+.spec-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--color-ink-3);
+  line-height: 1.5;
 }
-.table-card { overflow: hidden; }
+
+/* Comparison & Benchmarks tables */
+.table-block { margin-top: 22px; }
+.table-block + .table-block { margin-top: 36px; }
+.table-block h3 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 12px;
+}
 .table-scroll {
   width: 100%;
   overflow-x: auto;
@@ -1003,847 +489,345 @@ h2 {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
-  min-width: 640px;
+  font-size: 14px;
+  min-width: 500px;
+}
+table.bench-table {
+  min-width: 360px;
 }
 thead th {
   text-align: left;
-  padding: 11px 13px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-fg-muted);
-  background: var(--color-bg-subtle);
-  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink-2);
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--color-rule-strong);
   white-space: nowrap;
 }
 tbody td {
-  padding: 12px 13px;
-  border-bottom: 1px solid var(--color-border);
-  color: var(--color-fg-secondary);
-  vertical-align: middle;
+  padding: 11px 12px 11px 0;
+  border-bottom: 1px solid var(--color-rule);
+  color: var(--color-ink-2);
   white-space: nowrap;
 }
-tbody tr:last-child td { border-bottom: none; }
-tbody tr.row-cmm {
-  background: var(--color-signal-soft);
+@media (max-width: 480px) {
+  table { font-size: 13px; }
+  thead th { font-size: 12px; padding: 9px 10px 9px 0; }
+  tbody td { padding: 10px 10px 10px 0; }
+  th.num, td.num { padding-left: 10px; }
+}
+tbody td:first-child { color: var(--color-ink); }
+tbody tr.row-cmm td {
+  color: var(--color-ink);
+  font-weight: 500;
 }
 tbody tr.row-cmm td:first-child {
-  box-shadow: inset 3px 0 0 var(--color-signal);
-}
-tbody tr.row-cmm td {
-  color: var(--color-fg);
-  font-weight: 500;
-}
-.tool-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   font-weight: 600;
-  color: var(--color-fg);
+  padding-left: 10px;
+  box-shadow: inset 2px 0 0 var(--color-accent);
 }
-.cell-icon {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.ic-yes { color: var(--color-positive); flex-shrink: 0; }
-.ic-partial { color: var(--color-fg-muted); flex-shrink: 0; }
-.ic-no { color: var(--color-fg-muted); opacity: 0.55; flex-shrink: 0; }
-
-/* Benchmark visual bar cards */
-.bench-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-@media (max-width: 820px) {
-  .bench-grid { grid-template-columns: minmax(0, 1fr); }
-}
-.bench-card {
-  padding: 20px 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.bench-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.bench-head h3 {
-  margin: 0;
-  font-size: 15.5px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  font-style: normal;
-}
-.bench-head p {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  color: var(--color-fg-muted);
-}
-.bench-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.bench-group + .bench-group {
-  padding-top: 14px;
-  border-top: 1px solid var(--color-border);
-}
-.bench-group-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-fg);
-}
-.bench-group-note {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--color-fg-muted);
-}
-.bar-row {
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr) 58px;
-  align-items: center;
-  gap: 10px;
-  font-size: 12.5px;
-}
-@media (max-width: 440px) {
-  .bar-row {
-    grid-template-columns: 108px minmax(0, 1fr) 54px;
-    gap: 8px;
-    font-size: 12px;
-  }
-  .bench-card { padding: 16px; }
-}
-.bar-name {
-  color: var(--color-fg-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.bar-row.is-cmm .bar-name {
-  color: var(--color-fg);
-  font-weight: 600;
-}
-.bar-track {
-  height: 9px;
-  border-radius: var(--radius-pill);
-  background: var(--color-bar-track);
-  overflow: hidden;
-}
-.bar-fill {
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--color-bar-muted);
-}
-.bar-row.is-baseline .bar-fill { background: var(--color-bar-baseline); }
-.bar-row.is-cmm .bar-fill { background: var(--color-signal); }
-.bar-val {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+th.num, td.num {
   text-align: right;
-  white-space: nowrap;
-  color: var(--color-fg-secondary);
-}
-.bar-row.is-cmm .bar-val {
-  color: var(--color-fg);
-  font-weight: 600;
-}
-.bench-footnote {
-  font-size: 12.5px;
-  color: var(--color-fg-muted);
-  line-height: 1.55;
-  margin: 0;
-}
-
-/* ── Performance Strip (#light) ───────────────────────────────────────── */
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-@media (max-width: 820px) {
-  .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 440px) {
-  .metrics-grid { grid-template-columns: minmax(0, 1fr); }
-}
-.metric-card {
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  transition: border-color 160ms ease;
-}
-.metric-card:hover { border-color: var(--color-border-strong); }
-.metric-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.metric-label {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--color-fg-muted);
-}
-.metric-ic {
-  color: var(--color-fg-muted);
-  flex-shrink: 0;
-}
-.metric-val {
-  font-family: var(--font-display);
-  font-size: 27px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
-  line-height: 1.15;
+  padding-right: 0;
+  padding-left: 14px;
 }
-.metric-sub {
-  font-size: 12.5px;
-  color: var(--color-fg-secondary);
-  line-height: 1.4;
-}
-
-/* ── Install / Build from Source (#install) ───────────────────────────── */
-.install-card { overflow: hidden; }
-.install-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-}
-.install-panel {
-  padding: 20px;
-  display: none;
-}
-.install-panel.active { display: block; }
-.steps-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 20px;
-}
-@media (max-width: 720px) {
-  .steps-grid { grid-template-columns: minmax(0, 1fr); }
-}
-.step-item {
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.step-num {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--color-fg-muted);
-}
-.step-title {
-  font-size: 14px;
+td.best {
+  color: var(--color-ink);
   font-weight: 600;
-  color: var(--color-fg);
 }
-.step-desc {
+.bench-note {
+  margin: 14px 0 0;
   font-size: 13px;
-  color: var(--color-fg-secondary);
-  line-height: 1.45;
-}
-.install-cta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  flex-wrap: wrap;
-}
-.code-box {
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-code-bg);
-  overflow: hidden;
-}
-.code-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px 8px 16px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--color-fg-muted);
-}
-.code-box pre {
-  margin: 0;
-  padding: 16px 18px;
-  font-size: 12.8px;
-  line-height: 1.65;
-  overflow-x: auto;
-  color: var(--color-fg);
+  color: var(--color-ink-3);
+  line-height: 1.55;
+  max-width: 72ch;
 }
 
-/* ── Footer (Ft2 inline single line) ──────────────────────────────────── */
+/* Footer */
 footer {
-  border-top: 1px solid var(--color-border);
-  padding-block: 26px 40px;
+  border-top: 1px solid var(--color-rule);
+  padding-block: 24px max(32px, env(safe-area-inset-bottom));
 }
-.foot-inner {
+.foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 24px;
+  gap: 10px 24px;
   flex-wrap: wrap;
-  font-size: 13px;
-  color: var(--color-fg-muted);
+  font-size: 13.5px;
+  color: var(--color-ink-3);
 }
 .foot-links {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 .foot-links a {
+  text-decoration: none;
   white-space: nowrap;
-  transition: color 140ms ease;
 }
-.foot-links a:hover { color: var(--color-fg); }
+.foot-links a:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
 }
 </style>
 </head>
 <body>
-
-<header class="nav-bar">
-  <div class="wrap nav-inner">
-    <a class="brand" href="./">
-      <span class="brand-mark" aria-hidden="true">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2"/></svg>
-      </span>
-      <span>CleanMyMic</span>
-      <span class="brand-ver">v0.2.1</span>
-    </a>
-
+<div class="wrap">
+  <header class="nav">
+    <a class="wordmark" href="./">CleanMyMic</a>
     <nav class="nav-links" aria-label="Primary">
-      <a class="nav-link" href="#hear">Samples</a>
-      <a class="nav-link" href="#features">Features</a>
-      <a class="nav-link" href="#compare">Benchmarks</a>
-      <a class="nav-link" href="#light">Specs</a>
-      <a class="nav-link" href="#install">Install</a>
-    </nav>
-
-    <div class="nav-actions">
-      <a class="btn btn-ghost btn-icon" href="https://github.com/thisisvaze/cleanmymic" aria-label="GitHub repository" title="GitHub">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
-      </a>
-      <button class="btn btn-ghost btn-icon" id="themeBtn" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
-        <svg id="themeIconSun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-        <svg id="themeIconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-      </button>
-      <a class="btn btn-primary btn-sm nav-dl" href="https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.1-arm64.pkg">Download</a>
-    </div>
-  </div>
-</header>
-
-<main>
-  <div class="wrap">
-    <div class="hero">
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <span class="badge hero-badge">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span>Apple Silicon · macOS 15+ · Notarized</span>
-          </span>
-          <h1>Studio mic cleanup that stays on your Mac.</h1>
-          <p class="hero-lede">
-            An open-source macOS menu bar app that strips out background noise, room echo, and nearby voices in Zoom, Meet, Teams, and OBS — locally on Core ML, with no account and no cloud.
-          </p>
-          <div class="hero-cta">
-            <a class="btn btn-primary btn-lg" href="https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.1-arm64.pkg">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-              <span>Download v0.2.1 (.pkg)</span>
-            </a>
-            <a class="btn btn-outline btn-lg" href="#hear">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-              <span>Hear live samples</span>
-            </a>
-          </div>
-          <div class="hero-meta">
-            <span class="hero-meta-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              21.9 MB installer
-            </span>
-            <span class="hero-meta-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              0.0% CPU idle
-            </span>
-            <span class="hero-meta-item">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              MIT app + released weights
-            </span>
-          </div>
-        </div>
-
-        <figure class="hero-visual">
-          <div class="hero-frame">
-            <img id="heroShot" src="images/menu-light.png" width="880" height="620" alt="CleanMyMic menu bar panel showing cleanup active on AirPods Pro and Mic check toggled to Cleaned">
-          </div>
-        </figure>
-      </div>
-    </div>
-
-    <!-- ── Section 1: Studio Audio Workbench ──────────────────────────── -->
-    <section id="hear">
-      <div class="sec-head">
-        <div class="sec-head-copy">
-          <p class="sec-eyebrow">Interactive comparison</p>
-          <h2>Hear the difference</h2>
-          <p class="sec-sub">
-            Switch mid-sentence with clicks or keys <kbd class="kbd">1</kbd>–<kbd class="kbd">3</kbd>. Every track is time-aligned, loudness-matched to −20 dBFS, and processed through the real macOS Core ML runner.
-          </p>
-        </div>
-
-        <div class="switch-row">
-          <button class="switch-btn" id="blindSwitch" type="button" role="switch" aria-checked="false">
-            <span class="switch-label">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
-              <span>Blind mode</span>
-            </span>
-            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-          </button>
-        </div>
-      </div>
-
-      <div class="card workbench">
-        <div class="wb-top">
-          <div class="tabs-list" id="sceneTabs" role="tablist" aria-label="Recording environments"></div>
-          <div class="wb-scene-meta" id="sceneMeta"></div>
-        </div>
-
-        <div class="wb-body">
-          <div class="deck">
-            <div class="deck-hud">
-              <div class="deck-now">
-                <span class="deck-live-dot" id="liveDot" aria-hidden="true"></span>
-                <span id="activeTrackLabel">CleanMyMic Studio</span>
-                <span class="badge badge-mono" id="playStateBadge">Ready · −20 dBFS</span>
-              </div>
-              <div class="deck-legend" id="waveLegend">
-                <span class="leg-item"><span class="leg-swatch" id="legActiveSwatch"></span><span id="legActiveText">CleanMyMic</span></span>
-                <span class="leg-item"><span class="leg-swatch ghost"></span>Original noise floor</span>
-              </div>
-            </div>
-
-            <div class="deck-main">
-              <button class="play-circle" id="playBtn" type="button" aria-label="Play audio sample">
-                <svg id="iconPlay" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>
-                <svg id="iconPause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display:none;"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
-              </button>
-
-              <div class="wave-wrap" id="waveWrap" role="slider" tabindex="0" aria-label="Audio playback position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                <canvas class="wave-canvas" id="waveCanvas"></canvas>
-                <div class="wave-tip" id="waveTip">0:00</div>
-              </div>
-
-              <div class="deck-controls-right">
-                <div class="deck-time-row">
-                  <div class="deck-time" id="timeReadout">0:00 / 0:05</div>
-                  <button class="restart-btn" id="restartBtn" type="button" aria-label="Restart sample from beginning" title="Restart (0:00)">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-                  </button>
-                </div>
-                <div class="deck-hint"><kbd class="kbd">Space</kbd> play · <kbd class="kbd">1</kbd>–<kbd class="kbd">3</kbd> switch</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="track-grid" id="trackGrid" role="radiogroup" aria-label="Audio processor"></div>
-
-          <div class="blind-banner" id="blindBanner">
-            <span class="blind-banner-text" id="blindBannerText">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-              <span>Tracks are shuffled (A / B / C) and ghost waveforms hidden so you can judge strictly by ear.</span>
-            </span>
-            <button class="btn btn-outline btn-xs" id="revealBtn" type="button">Reveal labels</button>
-          </div>
-        </div>
-
-        <div class="wb-foot">
-          <span>Real-room recordings from Stanford DAPS (CC BY 4.0) and RealMAN (CC BY 4.0).</span>
-          <span>Stock DeepFilterNet3 uses released model-120 weights through the same Core ML runner without post-filter.</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Section 2: Core Mac Capabilities ───────────────────────────── -->
-    <section id="features">
-      <div class="sec-head">
-        <div class="sec-head-copy">
-          <p class="sec-eyebrow">Native macOS engineering</p>
-          <h2>Built to disappear into the menu bar</h2>
-          <p class="sec-sub">
-            No Electron shell, no login screen, no helper holding your microphone open when you aren't on a call.
-          </p>
-        </div>
-      </div>
-
-      <div class="feat-grid">
-        <article class="card feat-card">
-          <div class="feat-top">
-            <span class="icon-well" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-            </span>
-            <span class="badge badge-mono">0% CPU idle</span>
-          </div>
-          <h3>Works in every app, releases your mic when idle</h3>
-          <p>Runs behind a virtual microphone built from BlackHole (GPL-3.0). Your physical mic opens only while Zoom, Meet, Teams, OBS, or dictation is actively reading, while the Core ML model stays warm so the first word isn't cut off.</p>
-        </article>
-
-        <article class="card feat-card">
-          <div class="feat-top">
-            <span class="icon-well" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>
-            </span>
-            <span class="badge badge-mono">0 ms extra latency</span>
-          </div>
-          <h3>Studio polish broadcast chain</h3>
-          <p>Optional pure Swift + Accelerate/vDSP mastering right after neural cleanup — tuned to clean up laptop mics without adding a single frame of delay.</p>
-          <div class="dsp-chain" aria-label="Studio polish DSP stages">
-            <span class="dsp-pill">80 Hz HPF</span>
-            <span class="dsp-pill">De-click</span>
-            <span class="dsp-pill">De-plosive</span>
-            <span class="dsp-pill">Adaptive EQ</span>
-            <span class="dsp-pill">2.8 kHz tame</span>
-            <span class="dsp-pill">6.5 kHz de-ess</span>
-            <span class="dsp-pill">Leveler</span>
-            <span class="dsp-pill">Comp</span>
-            <span class="dsp-pill">−1 dBTP</span>
-          </div>
-        </article>
-
-        <article class="card feat-card">
-          <div class="feat-top">
-            <span class="icon-well" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
-            </span>
-            <span class="badge badge-signal">Opt-in · v0.2.1</span>
-          </div>
-          <h3>Keep Bluetooth headphones in high-quality audio</h3>
-          <p>macOS drops AirPods and Bluetooth headsets into tinny mono HFP whenever an app opens their mic. Enable the Bluetooth guard in Settings to keep system input on your wired or MacBook mic so headphones stay in A2DP.</p>
-        </article>
-
-        <article class="card feat-card">
-          <div class="feat-top">
-            <span class="icon-well" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2"/></svg>
-            </span>
-            <span class="badge badge-signal">Opt-in · v0.2.1</span>
-          </div>
-          <h3>Native speaker echo cancellation</h3>
-          <p>Cancels playback from your Mac or display speakers ahead of neural cleanup using macOS Core Audio Process Taps (no second virtual driver) and a 200 ms two-path adaptive filter with double-talk protection.</p>
-        </article>
-      </div>
-    </section>
-
-    <!-- ── Section 3: Comparisons & Benchmarks ────────────────────────── -->
-    <section id="compare">
-      <div class="sec-head">
-        <div class="sec-head-copy">
-          <p class="sec-eyebrow">Side-by-side &amp; real call data</p>
-          <h2>How it compares on Mac</h2>
-          <p class="sec-sub">
-            Honest comparison against the tools people reach for today, plus all 120 real calls from Krisp's public Voice Isolation Benchmark.
-          </p>
-        </div>
-      </div>
-
-      <div class="compare-stack">
-        <div class="scroll-hint">Swipe table horizontally to compare →</div>
-        <div class="card table-card">
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Tool</th>
-                  <th>Price</th>
-                  <th>Offline / no account</th>
-                  <th>Every app</th>
-                  <th>Nearby voices</th>
-                  <th>Studio polish</th>
-                  <th>Platform</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="row-cmm">
-                  <td>
-                    <span class="tool-cell">
-                      <span>CleanMyMic</span>
-                      <span class="badge badge-positive">MIT</span>
-                    </span>
-                  </td>
-                  <td>Free</td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Virtual mic</span></td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Built-in (0 ms)</span></td>
-                  <td>macOS Apple Silicon</td>
-                </tr>
-                <tr>
-                  <td><span class="tool-cell">Apple Voice Isolation</span></td>
-                  <td>Free</td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-partial" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="5" x2="19" y1="12" y2="12"/></svg>Per-app</span></td>
-                  <td><span class="cell-icon"><svg class="ic-partial" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="5" x2="19" y1="12" y2="12"/></svg>Partial</span></td>
-                  <td><span class="cell-icon"><svg class="ic-no" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>No</span></td>
-                  <td>macOS</td>
-                </tr>
-                <tr>
-                  <td><span class="tool-cell">Krisp</span></td>
-                  <td>$8–12/mo</td>
-                  <td><span class="cell-icon"><svg class="ic-no" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>Account required</span></td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-partial" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="5" x2="19" y1="12" y2="12"/></svg>Paid tiers</span></td>
-                  <td>macOS / Windows</td>
-                </tr>
-                <tr>
-                  <td><span class="tool-cell">DeepFilterNet3</span></td>
-                  <td>Free (MIT)</td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-partial" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="5" x2="19" y1="12" y2="12"/></svg>CLI / plugin</span></td>
-                  <td><span class="cell-icon"><svg class="ic-partial" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="5" x2="19" y1="12" y2="12"/></svg>Limited</span></td>
-                  <td><span class="cell-icon"><svg class="ic-no" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>No</span></td>
-                  <td>Cross-platform</td>
-                </tr>
-                <tr>
-                  <td><span class="tool-cell">NVIDIA Broadcast</span></td>
-                  <td>Free (RTX)</td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td><span class="cell-icon"><svg class="ic-yes" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Yes</span></td>
-                  <td>Windows only</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="bench-grid">
-          <div class="card bench-card">
-            <div class="bench-head">
-              <div>
-                <h3>Word Error Rate (WER)</h3>
-                <p>Whisper large-v3-turbo across 120 real calls</p>
-              </div>
-              <span class="badge badge-mono">Lower is better</span>
-            </div>
-
-            <div class="bench-group">
-              <div class="bench-group-title"><span>Work calls</span><span class="bench-group-note">40 calls</span></div>
-              <div class="bar-row"><span class="bar-name">Raw mic</span><div class="bar-track"><div class="bar-fill" style="width:87%;"></div></div><span class="bar-val">26.1%</span></div>
-              <div class="bar-row is-cmm"><span class="bar-name">CleanMyMic Studio</span><div class="bar-track"><div class="bar-fill" style="width:36%;"></div></div><span class="bar-val">10.8%</span></div>
-              <div class="bar-row is-baseline"><span class="bar-name">Krisp VI 2.5 HD</span><div class="bar-track"><div class="bar-fill" style="width:34.3%;"></div></div><span class="bar-val">10.3%</span></div>
-              <div class="bar-row"><span class="bar-name">DeepFilterNet3</span><div class="bar-track"><div class="bar-fill" style="width:68.7%;"></div></div><span class="bar-val">20.6%</span></div>
-            </div>
-
-            <div class="bench-group">
-              <div class="bench-group-title"><span>Call center</span><span class="bench-group-note">40 calls</span></div>
-              <div class="bar-row"><span class="bar-name">Raw mic</span><div class="bar-track"><div class="bar-fill" style="width:67.7%;"></div></div><span class="bar-val">20.3%</span></div>
-              <div class="bar-row is-cmm"><span class="bar-name">CleanMyMic Studio</span><div class="bar-track"><div class="bar-fill" style="width:43.3%;"></div></div><span class="bar-val">13.0%</span></div>
-              <div class="bar-row is-baseline"><span class="bar-name">Krisp VI 2.5 HD</span><div class="bar-track"><div class="bar-fill" style="width:49.3%;"></div></div><span class="bar-val">14.8%</span></div>
-              <div class="bar-row"><span class="bar-name">DeepFilterNet3</span><div class="bar-track"><div class="bar-fill" style="width:66%;"></div></div><span class="bar-val">19.8%</span></div>
-            </div>
-
-            <div class="bench-group">
-              <div class="bench-group-title"><span>Phone calls</span><span class="bench-group-note">40 calls · raw wins</span></div>
-              <div class="bar-row is-baseline"><span class="bar-name">Raw mic</span><div class="bar-track"><div class="bar-fill" style="width:12.3%;"></div></div><span class="bar-val">3.7%</span></div>
-              <div class="bar-row is-cmm"><span class="bar-name">CleanMyMic Studio</span><div class="bar-track"><div class="bar-fill" style="width:17%;"></div></div><span class="bar-val">5.1%</span></div>
-              <div class="bar-row is-baseline"><span class="bar-name">Krisp VI 2.5 HD</span><div class="bar-track"><div class="bar-fill" style="width:14.3%;"></div></div><span class="bar-val">4.3%</span></div>
-              <div class="bar-row"><span class="bar-name">DeepFilterNet3</span><div class="bar-track"><div class="bar-fill" style="width:21%;"></div></div><span class="bar-val">6.3%</span></div>
-            </div>
-          </div>
-
-          <div class="card bench-card">
-            <div class="bench-head">
-              <div>
-                <h3>Background voice removed</h3>
-                <p>Attenuation when only the other person talks</p>
-              </div>
-              <span class="badge badge-mono">Higher is better</span>
-            </div>
-
-            <div class="bench-group">
-              <div class="bench-group-title"><span>Work calls</span><span class="bench-group-note">40 calls</span></div>
-              <div class="bar-row is-cmm"><span class="bar-name">CleanMyMic Studio</span><div class="bar-track"><div class="bar-fill" style="width:87.6%;"></div></div><span class="bar-val">43.8 dB</span></div>
-              <div class="bar-row is-baseline"><span class="bar-name">Krisp VI 2.5 HD</span><div class="bar-track"><div class="bar-fill" style="width:61.8%;"></div></div><span class="bar-val">30.9 dB</span></div>
-              <div class="bar-row"><span class="bar-name">DeepFilterNet3</span><div class="bar-track"><div class="bar-fill" style="width:29.6%;"></div></div><span class="bar-val">14.8 dB</span></div>
-            </div>
-
-            <div class="bench-group">
-              <div class="bench-group-title"><span>Call center</span><span class="bench-group-note">40 calls</span></div>
-              <div class="bar-row is-cmm"><span class="bar-name">CleanMyMic Studio</span><div class="bar-track"><div class="bar-fill" style="width:91.4%;"></div></div><span class="bar-val">45.7 dB</span></div>
-              <div class="bar-row is-baseline"><span class="bar-name">Krisp VI 2.5 HD</span><div class="bar-track"><div class="bar-fill" style="width:58.8%;"></div></div><span class="bar-val">29.4 dB</span></div>
-              <div class="bar-row"><span class="bar-name">DeepFilterNet3</span><div class="bar-track"><div class="bar-fill" style="width:37.2%;"></div></div><span class="bar-val">18.6 dB</span></div>
-            </div>
-
-            <p class="bench-footnote" style="margin-top:auto;">
-              Scored on Krisp's public Voice Isolation Benchmark (mean per-clip WER capped at 100%). Krisp VI 2.5 HD uses its published benchmark outputs, not the current Krisp Mac app; DeepFilterNet3 is stock 0.5.6. On already-filtered phone calls no processor beat raw input. CleanMyMic's suppression is measured on float output while published Krisp/DFN3 files are 16-bit PCM.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Section 4: Performance Footprint ───────────────────────────── -->
-    <section id="light">
-      <div class="sec-head">
-        <div class="sec-head-copy">
-          <p class="sec-eyebrow">Measured on M5 Pro · macOS 27.2</p>
-          <h2>How light it is</h2>
-          <p class="sec-sub">
-            Pure native Swift, Accelerate/vDSP, and Core ML — 3,333 lines of Swift, zero third-party Swift packages, zero background work when idle.
-          </p>
-        </div>
-      </div>
-
-      <div class="metrics-grid">
-        <div class="card metric-card">
-          <div class="metric-top">
-            <span class="metric-label">Idle footprint</span>
-            <svg class="metric-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>
-          </div>
-          <div class="metric-val">32 MB</div>
-          <div class="metric-sub">0.0% CPU · mic released, model warm</div>
-        </div>
-        <div class="card metric-card">
-          <div class="metric-top">
-            <span class="metric-label">Per 10 ms frame</span>
-            <svg class="metric-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          </div>
-          <div class="metric-val">1.49 ms</div>
-          <div class="metric-sub">Core ML + Studio Polish (+0.45 ms AEC)</div>
-        </div>
-        <div class="card metric-card">
-          <div class="metric-top">
-            <span class="metric-label">Peak call memory</span>
-            <svg class="metric-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-          </div>
-          <div class="metric-val">66 MB</div>
-          <div class="metric-sub">40 ms latency · 0 ms extra for DSP</div>
-        </div>
-        <div class="card metric-card">
-          <div class="metric-top">
-            <span class="metric-label">App &amp; source</span>
-            <svg class="metric-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
-          </div>
-          <div class="metric-val">20 MB</div>
-          <div class="metric-sub">3,333 lines Swift incl. Core ML model</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ── Section 5: Install or Build from Source ────────────────────── -->
-    <section id="install">
-      <div class="sec-head">
-        <div class="sec-head-copy">
-          <p class="sec-eyebrow">Get started</p>
-          <h2>Install or build from source</h2>
-          <p class="sec-sub">
-            Use the Apple-notarized installer, or clone the MIT repo and grab the released Core ML weights directly.
-          </p>
-        </div>
-      </div>
-
-      <div class="card install-card">
-        <div class="install-top">
-          <div class="tabs-list" role="tablist" aria-label="Installation method">
-            <button class="tab-trigger" type="button" role="tab" aria-selected="true" data-install-tab="pkg"><span class="tab-long">Signed installer (.pkg)</span><span class="tab-short">Installer (.pkg)</span></button>
-            <button class="tab-trigger" type="button" role="tab" aria-selected="false" data-install-tab="src"><span class="tab-long">Build from source</span><span class="tab-short">From source</span></button>
-          </div>
-          <span class="badge badge-mono">Apple Silicon · macOS 15+</span>
-        </div>
-
-        <div class="install-panel active" id="panel-pkg" role="tabpanel">
-          <div class="steps-grid">
-            <div class="step-item">
-              <span class="step-num">01</span>
-              <div class="step-title">Run the notarized .pkg</div>
-              <div class="step-desc">Installs CleanMyMic.app, the BlackHole-based virtual mic driver, and the bundled Studio Core ML model.</div>
-            </div>
-            <div class="step-item">
-              <span class="step-num">02</span>
-              <div class="step-title">Restart your Mac once</div>
-              <div class="step-desc">Lets macOS Core Audio load the new HAL virtual microphone cleanly on first install.</div>
-            </div>
-            <div class="step-item">
-              <span class="step-num">03</span>
-              <div class="step-title">Pick CleanMyMic in apps</div>
-              <div class="step-desc">Select CleanMyMic as your mic in Zoom, Meet, Teams, or OBS and turn their built-in suppressor off or to Low.</div>
-            </div>
-          </div>
-          <div class="install-cta-row">
-            <a class="btn btn-primary" href="https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.1-arm64.pkg">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-              <span>Download v0.2.1 (.pkg · 21.9 MB)</span>
-            </a>
-            <a class="btn btn-ghost btn-sm" href="https://github.com/thisisvaze/cleanmymic/releases/tag/v0.2.1">SHA-256 checksums &amp; release notes</a>
-          </div>
-        </div>
-
-        <div class="install-panel" id="panel-src" role="tabpanel">
-          <div class="code-box">
-            <div class="code-head">
-              <span>zsh · Apple Silicon + Xcode Command Line Tools</span>
-              <button class="btn btn-outline btn-xs" id="copySrcBtn" type="button">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-                <span id="copySrcLabel">Copy</span>
-              </button>
-            </div>
-            <pre id="srcCode">git clone https://github.com/thisisvaze/cleanmymic.git
-cd cleanmymic
-mkdir -p models
-curl -L -o /tmp/CleanMyMicStudio.mlpackage.zip \
-  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.1.mlpackage.zip
-unzip -q /tmp/CleanMyMicStudio.mlpackage.zip -d models
-./mac/bundle.sh install
-./mac/driver/build.sh
-./mac/driver/install.sh</pre>
-          </div>
-        </div>
-      </div>
-    </section>
-  </div>
-</main>
-
-<footer>
-  <div class="wrap foot-inner">
-    <span>CleanMyMic v0.2.1 · MIT app &amp; runtime · BlackHole virtual driver (GPL-3.0)</span>
-    <div class="foot-links">
-      <a href="https://github.com/thisisvaze/cleanmymic/releases/tag/v0.2.1">Releases</a>
-      <a href="https://github.com/thisisvaze/cleanmymic/blob/main/INSTALL.md">Install guide</a>
+      <a href="#hear">Samples</a>
+      <a href="#compare">Compare</a>
       <a href="https://github.com/thisisvaze/cleanmymic">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div class="hero-copy">
+        <h1>Remove background noise from your Mac mic</h1>
+        <p class="lede">
+          A small macOS menu bar app that filters room echo, background noise, and nearby voices in Zoom, Meet, Teams, and OBS. Everything runs locally on Apple Silicon with no account.
+        </p>
+        <div class="cta-row">
+          <a class="btn" href="https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.1-arm64.pkg">Download for Mac</a>
+          <a class="link-secondary" href="#hear">Hear samples</a>
+        </div>
+        <div class="hero-notes">
+          <p>Apple Silicon (M1+), macOS 15+. Free and open source (MIT), 21.9 MB notarized installer.</p>
+          <p>Run the installer, restart once, then pick CleanMyMic as your mic. Turn off your call app's built-in noise suppression.</p>
+        </div>
+      </div>
+
+      <figure class="hero-shot">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="images/menu-dark.png">
+          <img src="images/menu-light.png" width="880" height="620" fetchpriority="high" alt="CleanMyMic menu bar panel showing cleanup active on AirPods Pro and Mic check toggled to Cleaned">
+        </picture>
+      </figure>
     </div>
-  </div>
-</footer>
+
+    <section id="hear">
+      <h2>Hear the difference</h2>
+      <p class="sec-sub">
+        Switch mid-sentence while playing, or press 1, 2, or 3. Loudness-matched recordings from real rooms.
+      </p>
+
+      <div class="player">
+        <div class="player-bar">
+          <div class="scene-tabs" id="sceneTabs" role="tablist" aria-label="Recording environments"></div>
+          <div class="blind-controls">
+            <button class="reveal-link" id="revealBtn" type="button">Reveal</button>
+            <button class="switch-btn" id="blindSwitch" type="button" role="switch" aria-checked="false">
+              <span>Blind test</span>
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="player-stage">
+          <div class="transport">
+            <button class="play-btn" id="playBtn" type="button" aria-label="Play audio sample">
+              <svg id="iconPlay" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>
+              <svg id="iconPause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display:none;"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            </button>
+
+            <div class="wave-wrap" id="waveWrap" role="slider" tabindex="0" aria-label="Audio playback position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <canvas class="wave-canvas" id="waveCanvas"></canvas>
+            </div>
+
+            <div class="time-readout" id="timeReadout">0:00 / 0:05</div>
+          </div>
+
+          <div class="segmented" id="trackBar" role="radiogroup" aria-label="Audio track"></div>
+        </div>
+      </div>
+
+      <div class="player-note">
+        <span>Real-room samples from Stanford DAPS and RealMAN (CC BY 4.0). DeepFilterNet3 uses stock weights without post-filtering.</span>
+        <span class="reveal-note" id="revealNote" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section>
+      <div class="details-grid">
+        <div>
+          <h2>What it does</h2>
+          <ul class="cap-list">
+            <li>
+              <h3>Works in any app</h3>
+              <p>Adds a virtual microphone you select in Zoom, Meet, Teams, OBS, or dictation. Your real mic opens only while an app is actively reading from it.</p>
+            </li>
+            <li>
+              <h3>Optional voice polish</h3>
+              <p>Adds gentle EQ, de-essing, and leveling after noise removal so a laptop mic sounds fuller, with no added delay.</p>
+            </li>
+            <li>
+              <h3>Keep Bluetooth headphones in high quality</h3>
+              <p>macOS switches AirPods into low-quality headset audio whenever an app opens their mic. Turn on the Bluetooth guard in Settings to keep input on your wired or Mac mic instead.</p>
+            </li>
+            <li>
+              <h3>Speaker echo cancellation</h3>
+              <p>Optional setting that removes sound coming from your Mac or display speakers before cleanup, without needing a second audio driver.</p>
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <h2>Footprint</h2>
+          <dl class="spec-list">
+            <div><dt>Idle</dt><dd>32 MB, 0% CPU</dd></div>
+            <div><dt>Per 10 ms frame</dt><dd>1.49 ms</dd></div>
+            <div><dt>Peak call memory</dt><dd>66 MB</dd></div>
+            <div><dt>Latency</dt><dd>40 ms</dd></div>
+            <div><dt>App size</dt><dd>20 MB</dd></div>
+            <div><dt>Network</dt><dd>None</dd></div>
+          </dl>
+          <p class="spec-note">Measured on an M5 Pro (macOS 27.2). Native Swift app, no update checker or background network requests.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare">
+      <h2>How it compares</h2>
+
+      <div class="table-block">
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Tool</th>
+                <th>Price</th>
+                <th>Offline</th>
+                <th>Every app</th>
+                <th>Nearby voices</th>
+                <th>Platform</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row-cmm">
+                <td>CleanMyMic</td>
+                <td>Free (MIT)</td>
+                <td>Yes</td>
+                <td>Virtual mic</td>
+                <td>Yes</td>
+                <td>Apple Silicon Mac</td>
+              </tr>
+              <tr>
+                <td>Apple Voice Isolation</td>
+                <td>Free</td>
+                <td>Yes</td>
+                <td>Per-app</td>
+                <td>Partial</td>
+                <td>macOS</td>
+              </tr>
+              <tr>
+                <td>Krisp</td>
+                <td>$8-12/mo</td>
+                <td>Account required</td>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>macOS, Windows</td>
+              </tr>
+              <tr>
+                <td>DeepFilterNet3</td>
+                <td>Free (MIT)</td>
+                <td>Yes</td>
+                <td>CLI / plugin</td>
+                <td>Limited</td>
+                <td>Cross-platform</td>
+              </tr>
+              <tr>
+                <td>NVIDIA Broadcast</td>
+                <td>Free (RTX)</td>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>Yes</td>
+                <td>Windows only</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="table-block">
+        <h3>Voice isolation benchmark (120 real calls)</h3>
+        <div class="table-scroll">
+          <table class="bench-table">
+            <thead>
+              <tr>
+                <th>Set (40 calls)</th>
+                <th class="num">Raw</th>
+                <th class="num">CleanMyMic</th>
+                <th class="num">Krisp 2.5</th>
+                <th class="num">DFN3</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Work calls WER</td>
+                <td class="num">26.1%</td>
+                <td class="num">10.8%</td>
+                <td class="num best">10.3%</td>
+                <td class="num">20.6%</td>
+              </tr>
+              <tr>
+                <td>Call center WER</td>
+                <td class="num">20.3%</td>
+                <td class="num best">13.0%</td>
+                <td class="num">14.8%</td>
+                <td class="num">19.8%</td>
+              </tr>
+              <tr>
+                <td>Phone calls WER</td>
+                <td class="num best">3.7%</td>
+                <td class="num">5.1%</td>
+                <td class="num">4.3%</td>
+                <td class="num">6.3%</td>
+              </tr>
+              <tr>
+                <td>Work voice cut</td>
+                <td class="num">-</td>
+                <td class="num best">43.8 dB</td>
+                <td class="num">30.9 dB</td>
+                <td class="num">14.8 dB</td>
+              </tr>
+              <tr>
+                <td>Call center voice cut</td>
+                <td class="num">-</td>
+                <td class="num best">45.7 dB</td>
+                <td class="num">29.4 dB</td>
+                <td class="num">18.6 dB</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="bench-note">
+          Lower word error rate (WER) and higher background-voice cut (dB) are better. Scored with Whisper large-v3-turbo across Krisp's public Voice Isolation Benchmark (mean per-clip WER capped at 100%). Krisp VI 2.5 HD is Krisp's published benchmark output, not the current Mac app; DeepFilterNet3 (DFN3) is stock 0.5.6. On already-filtered phone calls, no processor beat raw input. CleanMyMic's suppression is measured on float output while published Krisp and DFN3 files are 16-bit PCM.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <span>CleanMyMic v0.2.1 · MIT app, BlackHole virtual driver (GPL-3.0)</span>
+      <div class="foot-links">
+        <a href="https://github.com/thisisvaze/cleanmymic/releases/tag/v0.2.1">Releases</a>
+        <a href="https://github.com/thisisvaze/cleanmymic#build-it-yourself">Build from source</a>
+        <a href="https://github.com/thisisvaze/cleanmymic/blob/main/INSTALL.md">Install &amp; uninstall</a>
+        <a href="https://github.com/thisisvaze/cleanmymic">GitHub</a>
+      </div>
+    </div>
+  </footer>
+</div>
 
 <script>
 const WAVEFORMS = {"daps_confroom-cmm": [0.05, 0.05, 0.11, 0.68, 0.72, 0.52, 0.47, 0.77, 0.85, 0.75, 0.44, 0.15, 0.05, 0.73, 0.81, 0.81, 0.73, 0.69, 0.69, 0.6, 0.77, 0.8, 0.73, 0.77, 0.73, 0.64, 0.51, 0.31, 0.21, 0.05, 0.05, 0.05, 0.05, 0.05, 0.66, 0.76, 0.56, 0.34, 0.71, 0.72, 0.33, 0.69, 0.73, 0.5, 0.34, 0.85, 0.78, 0.59, 0.25, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.67, 0.7, 0.68, 0.79, 0.78, 0.69, 0.4, 0.26, 0.37, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.61, 0.72, 0.78, 0.5, 0.73, 0.67, 0.27, 0.39, 0.78, 0.82, 0.74, 0.76, 0.59], "daps_confroom-dfn3": [0.05, 0.05, 0.42, 0.73, 0.69, 0.43, 0.38, 0.69, 0.84, 0.76, 0.35, 0.05, 0.05, 0.67, 0.7, 0.74, 0.68, 0.66, 0.64, 0.51, 0.74, 0.81, 0.74, 0.79, 0.74, 0.61, 0.4, 0.18, 0.13, 0.05, 0.05, 0.05, 0.05, 0.05, 0.68, 0.76, 0.51, 0.26, 0.7, 0.68, 0.18, 0.65, 0.7, 0.43, 0.21, 0.88, 0.86, 0.65, 0.21, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.65, 0.66, 0.63, 0.78, 0.82, 0.71, 0.31, 0.19, 0.31, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.59, 0.72, 0.78, 0.49, 0.75, 0.68, 0.32, 0.3, 0.79, 0.84, 0.75, 0.81, 0.62], "daps_confroom-raw": [0.31, 0.33, 0.52, 0.72, 0.69, 0.52, 0.42, 0.69, 0.85, 0.79, 0.47, 0.34, 0.33, 0.69, 0.74, 0.77, 0.71, 0.67, 0.67, 0.56, 0.74, 0.8, 0.73, 0.79, 0.75, 0.63, 0.49, 0.34, 0.33, 0.33, 0.33, 0.33, 0.31, 0.31, 0.68, 0.77, 0.57, 0.38, 0.71, 0.71, 0.41, 0.66, 0.71, 0.48, 0.4, 0.9, 0.87, 0.68, 0.42, 0.31, 0.31, 0.34, 0.33, 0.34, 0.33, 0.32, 0.33, 0.67, 0.7, 0.66, 0.79, 0.83, 0.72, 0.45, 0.38, 0.38, 0.33, 0.29, 0.31, 0.31, 0.32, 0.29, 0.31, 0.28, 0.3, 0.6, 0.71, 0.77, 0.51, 0.74, 0.67, 0.43, 0.39, 0.78, 0.83, 0.74, 0.79, 0.7], "daps_office2-cmm": [0.42, 0.83, 0.64, 0.32, 0.74, 0.82, 0.87, 0.86, 0.82, 0.63, 0.56, 0.75, 0.81, 0.71, 0.69, 0.74, 0.76, 0.73, 0.62, 0.36, 0.51, 0.67, 0.55, 0.46, 0.61, 0.62, 0.66, 0.53, 0.16, 0.64, 0.83, 0.78, 0.75, 0.75, 0.81, 0.82, 0.58, 0.69, 0.85, 0.81, 0.82, 0.75, 0.75, 0.69, 0.33, 0.44, 0.74, 0.76, 0.73, 0.77, 0.8, 0.81, 0.63, 0.43, 0.61, 0.76, 0.68, 0.66, 0.52, 0.58, 0.61, 0.36, 0.19, 0.05, 0.05, 0.05, 0.73, 0.86, 0.75, 0.76, 0.74, 0.82, 0.84, 0.81, 0.68, 0.54, 0.69, 0.64, 0.69, 0.58, 0.27, 0.75, 0.82, 0.71, 0.54, 0.27, 0.16, 0.62], "daps_office2-dfn3": [0.53, 0.86, 0.62, 0.27, 0.62, 0.71, 0.79, 0.87, 0.87, 0.62, 0.58, 0.82, 0.87, 0.74, 0.75, 0.83, 0.87, 0.82, 0.71, 0.45, 0.57, 0.66, 0.52, 0.4, 0.55, 0.56, 0.6, 0.53, 0.22, 0.56, 0.78, 0.72, 0.66, 0.67, 0.77, 0.78, 0.51, 0.7, 0.87, 0.78, 0.8, 0.77, 0.79, 0.71, 0.32, 0.44, 0.75, 0.74, 0.68, 0.74, 0.77, 0.78, 0.63, 0.38, 0.59, 0.76, 0.64, 0.59, 0.39, 0.47, 0.49, 0.17, 0.05, 0.05, 0.05, 0.05, 0.67, 0.83, 0.73, 0.75, 0.71, 0.82, 0.88, 0.88, 0.75, 0.59, 0.76, 0.69, 0.77, 0.67, 0.25, 0.77, 0.86, 0.72, 0.51, 0.09, 0.05, 0.61], "daps_office2-raw": [0.54, 0.84, 0.62, 0.42, 0.62, 0.69, 0.77, 0.85, 0.86, 0.68, 0.59, 0.8, 0.85, 0.73, 0.74, 0.8, 0.84, 0.8, 0.69, 0.45, 0.58, 0.65, 0.53, 0.45, 0.56, 0.57, 0.6, 0.54, 0.35, 0.57, 0.77, 0.72, 0.71, 0.7, 0.77, 0.78, 0.59, 0.69, 0.86, 0.8, 0.83, 0.81, 0.82, 0.73, 0.46, 0.47, 0.75, 0.76, 0.71, 0.74, 0.77, 0.79, 0.67, 0.5, 0.61, 0.76, 0.65, 0.61, 0.46, 0.53, 0.55, 0.4, 0.31, 0.28, 0.27, 0.28, 0.68, 0.84, 0.74, 0.75, 0.71, 0.81, 0.88, 0.87, 0.76, 0.61, 0.76, 0.7, 0.75, 0.67, 0.37, 0.76, 0.86, 0.72, 0.55, 0.33, 0.29, 0.7], "realman_class-cmm": [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.27, 0.53, 0.65, 0.6, 0.43, 0.64, 0.76, 0.71, 0.75, 0.74, 0.69, 0.49, 0.23, 0.58, 0.77, 0.8, 0.72, 0.5, 0.45, 0.56, 0.59, 0.74, 0.71, 0.73, 0.77, 0.8, 0.76, 0.7, 0.7, 0.79, 0.78, 0.78, 0.82, 0.78, 0.79, 0.79, 0.77, 0.59, 0.25, 0.05, 0.05, 0.05, 0.05, 0.05, 0.13, 0.69, 0.84, 0.72, 0.46, 0.57, 0.75, 0.76, 0.41, 0.42, 0.55, 0.76, 0.79, 0.76, 0.59, 0.62, 0.88, 0.86, 0.75, 0.7, 0.67, 0.52, 0.52, 0.42, 0.68, 0.78, 0.83, 0.79, 0.71, 0.6, 0.32, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05], "realman_class-dfn3": [0.18, 0.29, 0.17, 0.19, 0.16, 0.1, 0.28, 0.66, 0.91, 0.91, 0.83, 0.66, 0.76, 0.85, 0.73, 0.75, 0.76, 0.7, 0.51, 0.33, 0.56, 0.81, 0.84, 0.76, 0.59, 0.52, 0.62, 0.57, 0.74, 0.68, 0.7, 0.75, 0.81, 0.75, 0.63, 0.68, 0.81, 0.78, 0.73, 0.79, 0.78, 0.81, 0.82, 0.79, 0.61, 0.37, 0.2, 0.05, 0.05, 0.05, 0.05, 0.21, 0.71, 0.88, 0.72, 0.54, 0.53, 0.69, 0.68, 0.39, 0.51, 0.56, 0.76, 0.81, 0.75, 0.58, 0.58, 0.89, 0.93, 0.85, 0.75, 0.66, 0.61, 0.65, 0.53, 0.67, 0.79, 0.86, 0.82, 0.68, 0.59, 0.28, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05], "realman_class-raw": [0.79, 0.77, 0.69, 0.66, 0.75, 0.71, 0.7, 0.72, 0.79, 0.82, 0.84, 0.66, 0.69, 0.8, 0.74, 0.73, 0.71, 0.64, 0.67, 0.64, 0.74, 0.84, 0.79, 0.72, 0.82, 0.87, 0.78, 0.69, 0.7, 0.69, 0.61, 0.66, 0.77, 0.81, 0.78, 0.75, 0.8, 0.77, 0.83, 0.79, 0.69, 0.7, 0.76, 0.77, 0.77, 0.68, 0.72, 0.75, 0.66, 0.48, 0.65, 0.75, 0.77, 0.88, 0.79, 0.68, 0.75, 0.76, 0.69, 0.73, 0.64, 0.75, 0.71, 0.71, 0.72, 0.63, 0.58, 0.82, 0.86, 0.75, 0.76, 0.7, 0.67, 0.7, 0.74, 0.79, 0.79, 0.77, 0.81, 0.75, 0.61, 0.53, 0.78, 0.79, 0.72, 0.77, 0.72, 0.71]};
@@ -1851,96 +835,54 @@ const WAVEFORMS = {"daps_confroom-cmm": [0.05, 0.05, 0.11, 0.68, 0.72, 0.52, 0.4
 const SCENES = [
   {
     id: "confroom",
-    tab: "Conference Room",
-    tabShort: "Conference",
-    source: "DAPS · iPad mic · CC BY 4.0",
+    label: "Conference room",
     duration: 5.0,
     rawKey: "daps_confroom-raw",
     tracks: [
-      { id: "raw",  key: "daps_confroom-raw",  name: "Original Mic",      meta: "Unprocessed room mic",            tag: "Raw input",                file: "audio/daps_confroom-raw.m4a" },
-      { id: "dfn3", key: "daps_confroom-dfn3", name: "DeepFilterNet3",    meta: "Stock open-source baseline",      tag: "Model-120 · no post",      file: "audio/daps_confroom-dfn3.m4a" },
-      { id: "cmm",  key: "daps_confroom-cmm",  name: "CleanMyMic Studio", meta: "On-device model + Studio Polish", tag: "Core ML + broadcast DSP",  file: "audio/daps_confroom-cmm.m4a" }
+      { id: "raw",  key: "daps_confroom-raw",  name: "Original",       short: "Original",   file: "audio/daps_confroom-raw.m4a" },
+      { id: "dfn3", key: "daps_confroom-dfn3", name: "DeepFilterNet3", short: "DFN3",       file: "audio/daps_confroom-dfn3.m4a" },
+      { id: "cmm",  key: "daps_confroom-cmm",  name: "CleanMyMic",     short: "CleanMyMic", file: "audio/daps_confroom-cmm.m4a" }
     ]
   },
   {
     id: "office",
-    tab: "Hard-Walled Office",
-    tabShort: "Office",
-    source: "DAPS · iPad mic · CC BY 4.0",
+    label: "Office",
     duration: 5.0,
     rawKey: "daps_office2-raw",
     tracks: [
-      { id: "raw",  key: "daps_office2-raw",  name: "Original Mic",      meta: "Unprocessed room mic",            tag: "Raw input",                file: "audio/daps_office2-raw.m4a" },
-      { id: "dfn3", key: "daps_office2-dfn3", name: "DeepFilterNet3",    meta: "Stock open-source baseline",      tag: "Model-120 · no post",      file: "audio/daps_office2-dfn3.m4a" },
-      { id: "cmm",  key: "daps_office2-cmm",  name: "CleanMyMic Studio", meta: "On-device model + Studio Polish", tag: "Core ML + broadcast DSP",  file: "audio/daps_office2-cmm.m4a" }
+      { id: "raw",  key: "daps_office2-raw",  name: "Original",       short: "Original",   file: "audio/daps_office2-raw.m4a" },
+      { id: "dfn3", key: "daps_office2-dfn3", name: "DeepFilterNet3", short: "DFN3",       file: "audio/daps_office2-dfn3.m4a" },
+      { id: "cmm",  key: "daps_office2-cmm",  name: "CleanMyMic",     short: "CleanMyMic", file: "audio/daps_office2-cmm.m4a" }
     ]
   },
   {
     id: "classroom",
-    tab: "Noisy Classroom",
-    tabShort: "Classroom",
-    source: "RealMAN · Far-field mic · CC BY 4.0",
+    label: "Classroom",
     duration: 3.07,
     rawKey: "realman_class-raw",
     tracks: [
-      { id: "raw",  key: "realman_class-raw",  name: "Original Mic",      meta: "Unprocessed far-field mic",       tag: "Raw input",                file: "audio/realman_class-raw.m4a" },
-      { id: "dfn3", key: "realman_class-dfn3", name: "DeepFilterNet3",    meta: "Stock open-source baseline",      tag: "Model-120 · no post",      file: "audio/realman_class-dfn3.m4a" },
-      { id: "cmm",  key: "realman_class-cmm",  name: "CleanMyMic Studio", meta: "On-device model + Studio Polish", tag: "Core ML + broadcast DSP",  file: "audio/realman_class-cmm.m4a" }
+      { id: "raw",  key: "realman_class-raw",  name: "Original",       short: "Original",   file: "audio/realman_class-raw.m4a" },
+      { id: "dfn3", key: "realman_class-dfn3", name: "DeepFilterNet3", short: "DFN3",       file: "audio/realman_class-dfn3.m4a" },
+      { id: "cmm",  key: "realman_class-cmm",  name: "CleanMyMic",     short: "CleanMyMic", file: "audio/realman_class-cmm.m4a" }
     ]
   }
 ];
 
-/* ── Theme Toggle + Hero Screenshot Sync ──────────────────────────────── */
-const themeBtn = document.getElementById("themeBtn");
-const iconSun = document.getElementById("themeIconSun");
-const iconMoon = document.getElementById("themeIconMoon");
-const heroShot = document.getElementById("heroShot");
-const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
-
-function effectiveDark() {
-  const attr = document.documentElement.getAttribute("data-theme");
-  if (attr === "dark") return true;
-  if (attr === "light") return false;
-  return darkMQ.matches;
-}
-function syncThemeUI() {
-  const dark = effectiveDark();
-  iconSun.style.display = dark ? "block" : "none";
-  iconMoon.style.display = dark ? "none" : "block";
-  heroShot.src = dark ? "images/menu-dark.png" : "images/menu-light.png";
-  if (typeof drawWaveform === "function") requestAnimationFrame(drawWaveform);
-}
-themeBtn.addEventListener("click", () => {
-  const next = effectiveDark() ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  try { localStorage.setItem("cmm-theme", next); } catch (_) {}
-  syncThemeUI();
-});
-darkMQ.addEventListener("change", syncThemeUI);
-
-/* ── Studio Audio Workbench ───────────────────────────────────────────── */
 const sceneTabsEl = document.getElementById("sceneTabs");
-const sceneMetaEl = document.getElementById("sceneMeta");
 const playBtn = document.getElementById("playBtn");
-const restartBtn = document.getElementById("restartBtn");
 const iconPlay = document.getElementById("iconPlay");
 const iconPause = document.getElementById("iconPause");
-const liveDot = document.getElementById("liveDot");
-const activeTrackLabel = document.getElementById("activeTrackLabel");
-const playStateBadge = document.getElementById("playStateBadge");
-const waveLegend = document.getElementById("waveLegend");
-const legActiveSwatch = document.getElementById("legActiveSwatch");
-const legActiveText = document.getElementById("legActiveText");
 const waveWrap = document.getElementById("waveWrap");
 const waveCanvas = document.getElementById("waveCanvas");
-const waveTip = document.getElementById("waveTip");
 const timeReadout = document.getElementById("timeReadout");
-const trackGrid = document.getElementById("trackGrid");
+const trackBar = document.getElementById("trackBar");
 const blindSwitch = document.getElementById("blindSwitch");
-const blindBanner = document.getElementById("blindBanner");
-const blindBannerText = document.getElementById("blindBannerText");
 const revealBtn = document.getElementById("revealBtn");
+const revealNote = document.getElementById("revealNote");
 const ctx = waveCanvas.getContext("2d");
+
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
 
 let blind = false;
 let activeSceneIdx = 0;
@@ -1949,8 +891,8 @@ let hoverFrac = -1;
 let revealTimer = null;
 
 const SOURCE_BINS = 88;
-let displayPeaks = new Float32Array(SOURCE_BINS);
-let targetPeaks = new Float32Array(SOURCE_BINS);
+const displayPeaks = new Float32Array(SOURCE_BINS);
+const targetPeaks = new Float32Array(SOURCE_BINS);
 let morphing = false;
 
 const states = SCENES.map((scene) => {
@@ -1966,14 +908,7 @@ const states = SCENES.map((scene) => {
     const sum = scene.tracks.reduce((acc, tr) => acc + (WAVEFORMS[tr.key]?.[i] ?? 0.2), 0);
     blindWave.push(sum / scene.tracks.length);
   }
-  return {
-    scene,
-    audios,
-    blindWave,
-    order: [0, 1, 2],
-    selected: 2,
-    playing: false
-  };
+  return { scene, audios, blindWave, order: [0, 1, 2], selected: 2, playing: false };
 });
 
 function cur() { return states[activeSceneIdx]; }
@@ -2002,10 +937,8 @@ function resample(arr, count) {
   const out = new Float32Array(count);
   const n = arr.length;
   for (let i = 0; i < count; i++) {
-    const start = (i / count) * n;
-    const end = ((i + 1) / count) * n;
-    const sIdx = Math.floor(start);
-    const eIdx = Math.max(sIdx + 1, Math.ceil(end));
+    const sIdx = Math.floor((i / count) * n);
+    const eIdx = Math.max(sIdx + 1, Math.ceil(((i + 1) / count) * n));
     let peak = 0;
     for (let j = sIdx; j < eIdx && j < n; j++) {
       if (arr[j] > peak) peak = arr[j];
@@ -2019,14 +952,16 @@ function setTargetWave(immediate = false) {
   const st = cur();
   const tr = curTrack(st);
   const src = blind ? st.blindWave : (WAVEFORMS[tr.key] || st.blindWave);
+  const snap = immediate || reducedMotion.matches;
   for (let i = 0; i < SOURCE_BINS; i++) {
     targetPeaks[i] = src[i] ?? 0.08;
-    if (immediate) displayPeaks[i] = targetPeaks[i];
+    if (snap) displayPeaks[i] = targetPeaks[i];
   }
-  if (!immediate) {
+  if (!snap) {
     morphing = true;
     ensureLoop();
   } else {
+    morphing = false;
     drawWaveform();
   }
 }
@@ -2057,57 +992,47 @@ function drawWaveform() {
   const gap = count > 64 ? 3 : 2.5;
   const barW = Math.max(2, (w - gap * (count - 1)) / count);
   const midY = h / 2;
-  const maxBarH = h - 10;
+  const maxBarH = h - 8;
 
-  // Subtle horizontal center reference line
-  ctx.fillStyle = cssVar("--color-bar-centerline");
+  ctx.fillStyle = cssVar("--color-wave-axis");
   ctx.fillRect(0, Math.round(midY) - 0.5, w, 1);
 
-  const fgResampled = resample(displayPeaks, count);
-  const ghostResampled = showGhost ? resample(WAVEFORMS[st.scene.rawKey] || st.blindWave, count) : null;
+  const fg = resample(displayPeaks, count);
+  const ghost = showGhost ? resample(WAVEFORMS[st.scene.rawKey] || st.blindWave, count) : null;
 
-  const cGhost = cssVar("--color-bar-ghost");
-  const cPlayed = cssVar(isCmm ? "--color-bar-played-cmm" : "--color-bar-played");
-  const cUnplayed = cssVar(isCmm ? "--color-bar-unplayed-cmm" : "--color-bar-unplayed");
-  const cHead = cssVar(isCmm ? "--color-signal" : "--color-fg");
-
-  // 1) Ghost silhouette of original raw mic noise floor
-  if (ghostResampled) {
-    ctx.fillStyle = cGhost;
+  if (ghost) {
+    ctx.fillStyle = cssVar("--color-wave-ghost");
     for (let i = 0; i < count; i++) {
-      const bh = Math.max(4, ghostResampled[i] * maxBarH);
+      const bh = Math.max(3, ghost[i] * maxBarH);
       const x = i * (barW + gap);
-      const y = midY - bh / 2;
       ctx.beginPath();
-      ctx.roundRect(x, y, barW, bh, barW / 2);
+      ctx.roundRect(x, midY - bh / 2, barW, bh, barW / 2);
       ctx.fill();
     }
   }
 
-  // 2) Active track bars
+  const cPlayed = cssVar(isCmm ? "--color-wave-cmm-played" : "--color-wave-played");
+  const cUnplayed = cssVar(isCmm ? "--color-wave-cmm-unplayed" : "--color-wave-unplayed");
   const playX = frac * w;
   for (let i = 0; i < count; i++) {
-    const bh = Math.max(4, fgResampled[i] * maxBarH);
+    const bh = Math.max(3, fg[i] * maxBarH);
     const x = i * (barW + gap);
-    const y = midY - bh / 2;
     const isPlayed = (x + barW * 0.5) <= playX && (st.playing || frac > 0.002);
     ctx.fillStyle = isPlayed ? cPlayed : cUnplayed;
     ctx.beginPath();
-    ctx.roundRect(x, y, barW, bh, barW / 2);
+    ctx.roundRect(x, midY - bh / 2, barW, bh, barW / 2);
     ctx.fill();
   }
 
-  // 3) Hover scrub hairline
   if (hoverFrac >= 0 && hoverFrac <= 1) {
     const hx = Math.round(hoverFrac * w) + 0.5;
-    ctx.fillStyle = cssVar("--color-border-strong");
+    ctx.fillStyle = cssVar("--color-rule-strong");
     ctx.fillRect(hx - 0.5, 2, 1, h - 4);
   }
 
-  // 4) Playhead cursor when playing or scrubbed
   if (st.playing || frac > 0.002) {
     const px = Math.max(1, Math.min(w - 1, playX));
-    ctx.fillStyle = cHead;
+    ctx.fillStyle = cssVar(isCmm ? "--color-accent" : "--color-ink");
     ctx.beginPath();
     ctx.roundRect(px - 1, 2, 2, h - 4, 1);
     ctx.fill();
@@ -2133,31 +1058,20 @@ function renderTabs() {
   SCENES.forEach((sc, idx) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "tab-trigger";
+    btn.className = "scene-tab";
     btn.setAttribute("role", "tab");
     btn.setAttribute("aria-selected", String(idx === activeSceneIdx));
-    btn.innerHTML = `<span class="tab-long">${sc.tab}</span><span class="tab-short">${sc.tabShort}</span>`;
+    btn.textContent = sc.label;
     btn.addEventListener("click", () => selectScene(idx));
     sceneTabsEl.appendChild(btn);
   });
-  sceneMetaEl.textContent = cur().scene.source;
 }
 
-function renderHUD() {
+function renderPlayButton() {
   const st = cur();
-  const tr = curTrack(st);
-  const letters = ["A", "B", "C"];
-  activeTrackLabel.textContent = blind ? `Sample ${letters[st.selected]}` : tr.name;
-  liveDot.classList.toggle("playing", st.playing);
-  playStateBadge.textContent = st.playing ? "Playing · Loop" : "Ready · −20 dBFS";
-
-  const showGhost = !blind && tr.id !== "raw";
-  waveLegend.classList.toggle("hidden", !showGhost);
-  if (showGhost) {
-    const isCmm = tr.id === "cmm";
-    legActiveSwatch.className = "leg-swatch" + (isCmm ? "" : " neutral");
-    legActiveText.textContent = isCmm ? "CleanMyMic" : tr.name;
-  }
+  playBtn.setAttribute("aria-label", st.playing ? "Pause audio sample" : "Play audio sample");
+  iconPlay.style.display = st.playing ? "none" : "block";
+  iconPause.style.display = st.playing ? "block" : "none";
 }
 
 function updateProgressUI() {
@@ -2166,56 +1080,42 @@ function updateProgressUI() {
   const now = st.audios[0].currentTime || 0;
   const frac = dur > 0 ? Math.max(0, Math.min(1, now / dur)) : 0;
   waveWrap.setAttribute("aria-valuenow", String(Math.round(frac * 100)));
-  timeReadout.textContent = `${fmtTime(now)} / ${fmtTime(dur)}`;
+  if (hoverFrac >= 0 && hoverFrac <= 1) {
+    timeReadout.textContent = `${fmtPrecise(hoverFrac * dur)} / ${fmtTime(dur)}`;
+  } else {
+    timeReadout.textContent = `${fmtTime(now)} / ${fmtTime(dur)}`;
+  }
   drawWaveform();
-}
-
-function renderPlayButton() {
-  const playing = cur().playing;
-  playBtn.classList.toggle("is-playing", playing);
-  playBtn.setAttribute("aria-label", playing ? "Pause audio sample" : "Play audio sample");
-  iconPlay.style.display = playing ? "none" : "block";
-  iconPause.style.display = playing ? "block" : "none";
-  renderHUD();
 }
 
 function renderTracks() {
   const st = cur();
   const letters = ["A", "B", "C"];
-  trackGrid.innerHTML = "";
+  trackBar.innerHTML = "";
   st.order.forEach((origIdx, slot) => {
     const tr = st.scene.tracks[origIdx];
     const isSel = slot === st.selected;
-    const isCmm = !blind && tr.id === "cmm";
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "track-card" + (isCmm ? " is-cmm" : "");
+    btn.className = "seg-btn";
     btn.setAttribute("role", "radio");
     btn.setAttribute("aria-checked", String(isSel));
-    btn.innerHTML = `
-      <div class="track-head">
-        <span class="track-title-wrap">
-          <span class="radio-dot" aria-hidden="true"></span>
-          <span class="track-name">${blind ? "Sample " + letters[slot] : tr.name}</span>
-        </span>
-        <span class="track-right">
-          <span class="eq-bars${isSel && st.playing ? " active" : ""}" aria-hidden="true"><span></span><span></span><span></span></span>
-          <kbd class="kbd">${slot + 1}</kbd>
-        </span>
-      </div>
-      <div class="track-desc">${blind ? "Blind A/B sample · switch off to reveal" : tr.meta}</div>
-      ${blind ? "" : `<div class="track-tag">${tr.tag}</div>`}
-    `;
-    btn.addEventListener("click", () => {
-      st.selected = slot;
-      applyAudio(st);
-      renderTracks();
-      renderHUD();
-      setTargetWave(false);
-      if (!st.playing) startPlayback();
-    });
-    trackGrid.appendChild(btn);
+    const full = blind ? `Sample ${letters[slot]}` : tr.name;
+    const short = blind ? letters[slot] : tr.short;
+    btn.innerHTML = `<span class="seg-full">${full}</span><span class="seg-short">${short}</span><span class="seg-key" aria-hidden="true">${slot + 1}</span>`;
+    btn.addEventListener("click", () => selectTrack(slot));
+    trackBar.appendChild(btn);
   });
+}
+
+function selectTrack(slot) {
+  const st = cur();
+  st.selected = slot;
+  applyAudio(st);
+  renderTracks();
+  renderPlayButton();
+  setTargetWave(false);
+  if (!st.playing) startPlayback();
 }
 
 function ensureLoop() {
@@ -2228,7 +1128,7 @@ function tick() {
     let diff = 0;
     for (let i = 0; i < SOURCE_BINS; i++) {
       const d = targetPeaks[i] - displayPeaks[i];
-      displayPeaks[i] += d * 0.24;
+      displayPeaks[i] += d * 0.25;
       if (Math.abs(d) > 0.004) diff += Math.abs(d);
     }
     if (diff < 0.005) {
@@ -2253,7 +1153,6 @@ function startPlayback() {
   Promise.all(st.audios.map((a) => a.play().catch(() => {})));
   st.playing = true;
   renderPlayButton();
-  renderTracks();
   ensureLoop();
 }
 
@@ -2262,7 +1161,6 @@ function stopPlayback() {
   st.audios.forEach((a) => a.pause());
   st.playing = false;
   renderPlayButton();
-  renderTracks();
   updateProgressUI();
 }
 
@@ -2299,10 +1197,11 @@ function setBlind(nextBlind, fromReveal = false) {
   if (revealTimer) { clearTimeout(revealTimer); revealTimer = null; }
   const letters = ["A", "B", "C"];
   const prevSlot = cur().selected;
-  const prevTrackName = curTrack().name;
+  const prevName = curTrack().name;
 
   blind = nextBlind;
   blindSwitch.setAttribute("aria-checked", String(blind));
+  revealBtn.classList.toggle("show", blind);
 
   states.forEach((st) => {
     const arr = [0, 1, 2];
@@ -2321,32 +1220,19 @@ function setBlind(nextBlind, fromReveal = false) {
     applyAudio(st);
   });
 
-  if (blind) {
-    blindBanner.classList.remove("revealed");
-    blindBanner.classList.add("show");
-    blindBannerText.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>Tracks are shuffled (A / B / C) and ghost waveforms hidden so you can judge strictly by ear.</span>`;
-    revealBtn.style.display = "inline-flex";
-  } else if (fromReveal) {
-    blindBanner.classList.add("show", "revealed");
-    blindBannerText.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Revealed: <strong>Sample ${letters[prevSlot]}</strong> was <strong>${prevTrackName}</strong>.</span>`;
-    revealBtn.style.display = "none";
-    revealTimer = setTimeout(() => {
-      blindBanner.classList.remove("show", "revealed");
-    }, 6500);
+  if (fromReveal) {
+    revealNote.textContent = `Sample ${letters[prevSlot]} was ${prevName}.`;
+    revealTimer = setTimeout(() => { revealNote.textContent = ""; }, 6500);
   } else {
-    blindBanner.classList.remove("show", "revealed");
+    revealNote.textContent = "";
   }
 
   renderTracks();
-  renderHUD();
+  renderPlayButton();
   setTargetWave(false);
 }
 
 playBtn.addEventListener("click", togglePlayback);
-restartBtn.addEventListener("click", () => {
-  seekToFraction(0);
-  if (!cur().playing) startPlayback();
-});
 blindSwitch.addEventListener("click", () => setBlind(!blind, false));
 revealBtn.addEventListener("click", () => setBlind(false, true));
 
@@ -2355,33 +1241,23 @@ function fracFromPointer(e) {
   const rect = waveWrap.getBoundingClientRect();
   return Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
 }
-function updateHoverTip(f) {
-  hoverFrac = f;
-  const dur = curDuration();
-  waveTip.textContent = fmtPrecise(f * dur);
-  const pct = Math.max(6, Math.min(94, f * 100));
-  waveTip.style.left = pct.toFixed(1) + "%";
-  waveTip.classList.add("show");
-  drawWaveform();
-}
 waveWrap.addEventListener("pointerdown", (e) => {
   draggingWave = true;
   waveWrap.setPointerCapture(e.pointerId);
   const f = fracFromPointer(e);
+  hoverFrac = f;
   seekToFraction(f);
-  updateHoverTip(f);
 });
 waveWrap.addEventListener("pointermove", (e) => {
-  const f = fracFromPointer(e);
-  if (draggingWave) seekToFraction(f);
-  updateHoverTip(f);
+  hoverFrac = fracFromPointer(e);
+  if (draggingWave) seekToFraction(hoverFrac);
+  else updateProgressUI();
 });
 waveWrap.addEventListener("pointerup", () => { draggingWave = false; });
 waveWrap.addEventListener("pointerleave", () => {
   draggingWave = false;
   hoverFrac = -1;
-  waveTip.classList.remove("show");
-  drawWaveform();
+  updateProgressUI();
 });
 waveWrap.addEventListener("keydown", (e) => {
   const st = cur();
@@ -2401,6 +1277,7 @@ if (typeof ResizeObserver !== "undefined") {
   new ResizeObserver(() => drawWaveform()).observe(waveWrap);
 }
 window.addEventListener("resize", drawWaveform);
+darkMQ.addEventListener("change", () => requestAnimationFrame(drawWaveform));
 
 window.addEventListener("keydown", (e) => {
   const tag = (e.target && e.target.tagName) || "";
@@ -2410,13 +1287,10 @@ window.addEventListener("keydown", (e) => {
     togglePlayback();
   }
   if (["1", "2", "3"].includes(e.key)) {
-    const st = cur();
-    st.selected = Number(e.key) - 1;
-    applyAudio(st);
-    renderTracks();
-    renderHUD();
-    setTargetWave(false);
-    if (!st.playing) startPlayback();
+    selectTrack(Number(e.key) - 1);
+  }
+  if (e.key === "r" || e.key === "R") {
+    seekToFraction(0);
   }
 });
 
@@ -2425,30 +1299,6 @@ renderTracks();
 renderPlayButton();
 setTargetWave(true);
 updateProgressUI();
-syncThemeUI();
-
-/* ── Install Tabs & Copy Button ───────────────────────────────────────── */
-document.querySelectorAll("[data-install-tab]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const key = btn.getAttribute("data-install-tab");
-    document.querySelectorAll("[data-install-tab]").forEach((b) => {
-      b.setAttribute("aria-selected", String(b === btn));
-    });
-    document.getElementById("panel-pkg").classList.toggle("active", key === "pkg");
-    document.getElementById("panel-src").classList.toggle("active", key === "src");
-  });
-});
-
-const copySrcBtn = document.getElementById("copySrcBtn");
-const copySrcLabel = document.getElementById("copySrcLabel");
-const srcCode = document.getElementById("srcCode");
-copySrcBtn.addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(srcCode.textContent.trim());
-    copySrcLabel.textContent = "Copied";
-    setTimeout(() => { copySrcLabel.textContent = "Copy"; }, 1800);
-  } catch (_) {}
-});
 </script>
 </body>
 </html>
