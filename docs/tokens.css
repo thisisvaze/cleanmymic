@@ -1,162 +1,90 @@
-/* Hallmark · genre: modern-minimal · macrostructure: workbench · theme: zinc-studio · enrichment: interactive-waveform · nav: N9 · footer: Ft2 */
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+/* CleanMyMic landing page tokens
+ * Palette derived directly from CleanMyMic's native macOS menu bar UI (menu-light.png / menu-dark.png).
+ * Neutral white/graphite surfaces + native macOS blue reserved strictly for active audio/switch states.
+ * Hallmark · genre: modern-minimal · macrostructure: Split Utility · theme: macos-native · nav: N9 · footer: Ft2
+ * Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
+ */
 
 :root {
   color-scheme: light dark;
 
-  --font-display: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
-  --font-body: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
-  --font-mono: "Geist Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
-  /* Surfaces (shadcn zinc light) */
-  --color-bg: oklch(99% 0.002 260);
-  --color-bg-subtle: oklch(96.8% 0.003 260);
-  --color-card: oklch(100% 0 0);
-  --color-card-hover: oklch(98.5% 0.002 260);
-  --color-muted-surface: oklch(95.8% 0.004 260);
-  --color-code-bg: oklch(96.5% 0.003 260);
-  --color-nav-bg: oklch(99% 0.002 260 / 0.88);
+  /* Light surfaces */
+  --color-bg: oklch(99.2% 0.002 250);
+  --color-surface: oklch(95.8% 0.004 250);
+  --color-surface-raised: oklch(100% 0 0);
+  --color-surface-hover: oklch(93.5% 0.005 250);
 
   /* Ink */
-  --color-fg: oklch(16% 0.006 260);
-  --color-fg-secondary: oklch(39% 0.008 260);
-  --color-fg-muted: oklch(50% 0.008 260);
+  --color-ink: oklch(18% 0.006 250);
+  --color-ink-2: oklch(40% 0.008 250);
+  --color-ink-3: oklch(48% 0.008 250);
 
-  /* Borders & Rings */
-  --color-border: oklch(90.5% 0.005 260);
-  --color-border-strong: oklch(82% 0.007 260);
-  --color-ring: oklch(22% 0.008 260);
+  /* Rules */
+  --color-rule: oklch(89% 0.006 250);
+  --color-rule-strong: oklch(78% 0.008 250);
 
-  /* Primary & Accents */
-  --color-primary: oklch(17% 0.007 260);
-  --color-primary-fg: oklch(99% 0 0);
-  --color-primary-hover: oklch(27% 0.008 260);
+  /* Primary button (high contrast neutral) */
+  --color-btn: oklch(18% 0.006 250);
+  --color-btn-hover: oklch(28% 0.007 250);
+  --color-btn-ink: oklch(99.5% 0 0);
 
-  --color-signal: oklch(54% 0.165 256);
-  --color-signal-soft: oklch(54% 0.165 256 / 0.10);
-  --color-signal-border: oklch(54% 0.165 256 / 0.30);
+  /* macOS system blue - active toggle & CleanMyMic waveform */
+  --color-accent: oklch(53% 0.215 256);
+  --color-accent-soft: oklch(53% 0.215 256 / 0.08);
+  --color-focus: oklch(53% 0.215 256);
 
-  --color-positive: oklch(53% 0.145 155);
-  --color-positive-soft: oklch(53% 0.145 155 / 0.11);
+  /* Waveform bars */
+  --color-wave-unplayed: oklch(74% 0.008 250);
+  --color-wave-played: oklch(22% 0.007 250);
+  --color-wave-cmm-unplayed: oklch(73% 0.065 256);
+  --color-wave-cmm-played: oklch(53% 0.215 256);
+  --color-wave-ghost: oklch(48% 0.008 250 / 0.16);
+  --color-wave-axis: oklch(50% 0.008 250 / 0.16);
 
-  --color-bar-unplayed: oklch(74% 0.009 260);
-  --color-bar-played: oklch(20% 0.008 260);
-  --color-bar-played-cmm: oklch(54% 0.165 256);
-  --color-bar-unplayed-cmm: oklch(72% 0.065 256);
-  --color-bar-ghost: oklch(52% 0.008 260 / 0.18);
-  --color-bar-centerline: oklch(50% 0.008 260 / 0.16);
-  --color-bar-muted: oklch(76% 0.008 260);
-  --color-bar-baseline: oklch(60% 0.012 260);
-  --color-bar-track: oklch(93.5% 0.004 260);
-
-  /* Elevation */
-  --shadow-xs: 0 1px 2px oklch(15% 0.01 260 / 0.05);
-  --shadow-sm: 0 1px 3px oklch(15% 0.01 260 / 0.07), 0 1px 2px -1px oklch(15% 0.01 260 / 0.05);
-  --shadow-md: 0 10px 30px -10px oklch(15% 0.01 260 / 0.10), 0 2px 6px -1px oklch(15% 0.01 260 / 0.05);
-  --shadow-shot: 0 22px 50px -18px oklch(15% 0.01 260 / 0.18), 0 4px 12px -2px oklch(15% 0.01 260 / 0.07);
-
-  /* Layout & Radii */
+  /* Layout & scale */
+  --page-max: 58rem;
   --page-gutter: clamp(16px, 4vw, 40px);
-  --page-max: 68rem;
-  --radius-xs: 5px;
-  --radius-sm: 7px;
-  --radius-md: 10px;
+
+  --radius-sm: 6px;
+  --radius-md: 9px;
   --radius-lg: 14px;
-  --radius-xl: 18px;
   --radius-pill: 9999px;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 130ms;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --color-bg: oklch(13% 0.005 260);
-    --color-bg-subtle: oklch(16% 0.006 260);
-    --color-card: oklch(16.5% 0.006 260);
-    --color-card-hover: oklch(19.5% 0.007 260);
-    --color-muted-surface: oklch(21% 0.007 260);
-    --color-code-bg: oklch(15% 0.006 260);
-    --color-nav-bg: oklch(13% 0.005 260 / 0.88);
+  :root {
+    --color-bg: oklch(15.5% 0.006 255);
+    --color-surface: oklch(21% 0.007 255);
+    --color-surface-raised: oklch(29% 0.008 255);
+    --color-surface-hover: oklch(25% 0.007 255);
 
-    --color-fg: oklch(96% 0.003 260);
-    --color-fg-secondary: oklch(78% 0.006 260);
-    --color-fg-muted: oklch(63% 0.007 260);
+    --color-ink: oklch(95% 0.003 255);
+    --color-ink-2: oklch(77% 0.006 255);
+    --color-ink-3: oklch(67% 0.007 255);
 
-    --color-border: oklch(25.5% 0.007 260);
-    --color-border-strong: oklch(34% 0.009 260);
-    --color-ring: oklch(86% 0.005 260);
+    --color-rule: oklch(27.5% 0.007 255);
+    --color-rule-strong: oklch(39% 0.009 255);
 
-    --color-primary: oklch(96% 0.003 260);
-    --color-primary-fg: oklch(15% 0.006 260);
-    --color-primary-hover: oklch(88% 0.004 260);
+    --color-btn: oklch(95% 0.003 255);
+    --color-btn-hover: oklch(86% 0.005 255);
+    --color-btn-ink: oklch(15.5% 0.006 255);
 
-    --color-signal: oklch(66% 0.17 254);
-    --color-signal-soft: oklch(66% 0.17 254 / 0.16);
-    --color-signal-border: oklch(66% 0.17 254 / 0.38);
+    --color-accent: oklch(65% 0.19 254);
+    --color-accent-soft: oklch(65% 0.19 254 / 0.13);
+    --color-focus: oklch(65% 0.19 254);
 
-    --color-positive: oklch(69% 0.155 155);
-    --color-positive-soft: oklch(69% 0.155 155 / 0.15);
-
-    --color-bar-unplayed: oklch(40% 0.009 260);
-    --color-bar-played: oklch(92% 0.004 260);
-    --color-bar-played-cmm: oklch(67% 0.17 254);
-    --color-bar-unplayed-cmm: oklch(44% 0.065 254);
-    --color-bar-ghost: oklch(82% 0.006 260 / 0.16);
-    --color-bar-centerline: oklch(80% 0.006 260 / 0.14);
-    --color-bar-muted: oklch(40% 0.009 260);
-    --color-bar-baseline: oklch(55% 0.012 260);
-    --color-bar-track: oklch(23% 0.007 260);
-
-    --shadow-xs: 0 1px 2px oklch(0% 0 0 / 0.35);
-    --shadow-sm: 0 1px 3px oklch(0% 0 0 / 0.45);
-    --shadow-md: 0 12px 32px -12px oklch(0% 0 0 / 0.65);
-    --shadow-shot: 0 26px 60px -18px oklch(0% 0 0 / 0.78), 0 4px 14px -2px oklch(0% 0 0 / 0.45);
+    --color-wave-unplayed: oklch(42% 0.008 255);
+    --color-wave-played: oklch(92% 0.004 255);
+    --color-wave-cmm-unplayed: oklch(45% 0.075 254);
+    --color-wave-cmm-played: oklch(65% 0.19 254);
+    --color-wave-ghost: oklch(82% 0.006 255 / 0.15);
+    --color-wave-axis: oklch(80% 0.006 255 / 0.14);
   }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --color-bg: oklch(13% 0.005 260);
-  --color-bg-subtle: oklch(16% 0.006 260);
-  --color-card: oklch(16.5% 0.006 260);
-  --color-card-hover: oklch(19.5% 0.007 260);
-  --color-muted-surface: oklch(21% 0.007 260);
-  --color-code-bg: oklch(15% 0.006 260);
-  --color-nav-bg: oklch(13% 0.005 260 / 0.88);
-
-  --color-fg: oklch(96% 0.003 260);
-  --color-fg-secondary: oklch(78% 0.006 260);
-  --color-fg-muted: oklch(63% 0.007 260);
-
-  --color-border: oklch(25.5% 0.007 260);
-  --color-border-strong: oklch(34% 0.009 260);
-  --color-ring: oklch(86% 0.005 260);
-
-  --color-primary: oklch(96% 0.003 260);
-  --color-primary-fg: oklch(15% 0.006 260);
-  --color-primary-hover: oklch(88% 0.004 260);
-
-  --color-signal: oklch(66% 0.17 254);
-  --color-signal-soft: oklch(66% 0.17 254 / 0.16);
-  --color-signal-border: oklch(66% 0.17 254 / 0.38);
-
-  --color-positive: oklch(69% 0.155 155);
-  --color-positive-soft: oklch(69% 0.155 155 / 0.15);
-
-  --color-bar-unplayed: oklch(40% 0.009 260);
-  --color-bar-played: oklch(92% 0.004 260);
-  --color-bar-played-cmm: oklch(67% 0.17 254);
-  --color-bar-unplayed-cmm: oklch(44% 0.065 254);
-  --color-bar-ghost: oklch(82% 0.006 260 / 0.16);
-  --color-bar-centerline: oklch(80% 0.006 260 / 0.14);
-  --color-bar-muted: oklch(40% 0.009 260);
-  --color-bar-baseline: oklch(55% 0.012 260);
-  --color-bar-track: oklch(23% 0.007 260);
-
-  --shadow-xs: 0 1px 2px oklch(0% 0 0 / 0.35);
-  --shadow-sm: 0 1px 3px oklch(0% 0 0 / 0.45);
-  --shadow-md: 0 12px 32px -12px oklch(0% 0 0 / 0.65);
-  --shadow-shot: 0 26px 60px -18px oklch(0% 0 0 / 0.78), 0 4px 14px -2px oklch(0% 0 0 / 0.45);
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
 }

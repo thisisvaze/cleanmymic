@@ -1,35 +1,39 @@
-// Pro podcast/broadcast DSP around the neural model (48 kHz mono, zero extra latency):
-// - InputPreamp (pre-model, transparently undone post-model): smoothly lifts very quiet mics (-65..-35 dBFS)
-//   into the neural model's -24 dBFS sweet spot so DFN3's running norms never starve and duck quiet speech.
+// Broadcast DSP around the neural model (48 kHz mono, zero extra latency):
+// - InputPreamp (pre-model, transparently undone post-model): smoothly lifts genuinely quiet mics (< -35 dBFS)
+//   toward -31 dBFS so DFN3's running norms never starve, while staying latched at 1.0x on normal mics so pauses
+//   never boost nearby background talkers.
 // - StudioPolish (post-model, when `enabled` is on):
 //   1. 80 Hz Butterworth high-pass (removes desk thumps, AC rumble, DC)
-//   2. Real-time Mouth De-click (softens sub-2 ms 3.2+ kHz wet saliva/lip-smack impulses) + Dynamic 115 Hz De-plosive ("p"/"b" pops)
-//   3. SM7B-style chest-warmth low shelf (125 Hz) + speech-gated mic-adaptive EQ (300 Hz de-mud, 3.4 kHz presence, 10.5 kHz air)
+//   2. Real-time Mouth De-click (softens sub-2 ms 2.5+ kHz wet saliva/lip-smack impulses) + Dynamic 115 Hz De-plosive ("p"/"b" pops)
+//   3. Subtle chest-warmth low shelf (125 Hz) + speech-gated mic-adaptive EQ (300 Hz de-mud, 3.4 kHz presence, 10.5 kHz air)
 //   4. 2.8 kHz Dynamic Harshness Tamer (smooths piercing "r"/"ee"/"ch" resonances) + 6.5 kHz Split-Band De-esser ("s"/"sh")
-//   5. Two-stage serial broadcast dynamics: speech-gated -18 dBFS auto-leveler (never lifts pauses) + fast 3.2:1 vocal compressor
-//   6. Subtle analog/tube harmonic warmth exciter (DC-blocked 2nd/3rd harmonics to thicken thin AirPods/laptop mics)
+//   5. Two-stage serial dynamics: speech-gated -18 dBFS auto-leveler (never lifts pauses) + gentle 2.4:1 vocal compressor
+//   6. Subtle harmonic warmth (DC-blocked 2nd/3rd harmonics, 8% wet)
 //   7. Peak safety limiter (-1 dBTP) when `limitPeaks` is on (prevents Core ML overshoots clipping Core Audio)
 import Foundation
 
 /// Transparent pre-model mic preamp that prevents quiet-mic voice dropouts (e.g. far-field rooms or leaning back).
-/// Scales input frames up toward -24 dBFS for the neural model, then divides output frames by the time-aligned
-/// ramped gain (`look` hops delayed) so perceived loudness stays unchanged without pumping.
+/// Scales genuinely quiet inputs (< -35 dBFS) up toward -31 dBFS for the neural model, then divides output frames by
+/// the time-aligned ramped gain (`look` hops delayed) so perceived loudness stays unchanged without pumping.
 nonisolated struct InputPreamp {
     var enabled: Bool
     private let look: Int
-    private var env = 0.05  // start neutral (-26 dBFS): normal mics stay at 1.0x immediately
+    // Tracks the loudest sustained speech level seen on this mic (latched high-watermark) so pauses
+    // never decay and boost quiet nearby talkers up to foreground level.
+    private var fastEnv = 0.0
+    private var speechCeiling = 0.0
+    private var activeHops = 0
     private var gain = 1.0
     private var prevOutGain = 1.0
     private var gainHistory: [Double]
 
     // Per-10ms-hop constants at 48 kHz (hop = 480):
-    // Very slow release (4 s) & rise (2 s) keep gain rock-steady mid-sentence with < 0.02 dB/hop movement,
-    // eliminating any audible fluctuation while lifting quiet far-field mics into the neural model's sweet spot.
-    private let envAttack = 1.0 - exp(-480.0 / (0.04 * 48_000))   // 40 ms attack on louder speech
-    private let envRelease = 1.0 - exp(-480.0 / (4.0 * 48_000))   // 4 s slow release -> zero mid-sentence pumping
+    private let fastAlpha = 1.0 - exp(-480.0 / (0.12 * 48_000))   // 120 ms syllable-scale RMS tracker
     private let gainDown = 1.0 - exp(-480.0 / (0.15 * 48_000))    // 150 ms smooth back-off (hard peak cap still guards spikes)
     private let gainUp = 1.0 - exp(-480.0 / (2.0 * 48_000))       // 2 s smooth rise -> stays slower than DFN3 ERB norm
-    private let maxGain = 40.0                                     // up to +32 dB for -60 dBFS far-field mics
+    private let quietThreshold = 0.018                             // -35 dBFS: normal mics stay at 1.0x permanently
+    private let targetLevel = 0.028                                // -31 dBFS target for genuinely starving far-field mics
+    private let maxGain = 20.0                                     // up to +26 dB for -60 dBFS far-field mics
 
     init(enabled: Bool = false, look: Int = 2) {
         self.enabled = enabled
@@ -38,7 +42,9 @@ nonisolated struct InputPreamp {
     }
 
     mutating func reset() {
-        env = 0.05
+        fastEnv = 0.0
+        speechCeiling = 0.0
+        activeHops = 0
         gain = 1.0
         prevOutGain = 1.0
         gainHistory = [Double](repeating: 1.0, count: look + 1)
@@ -57,11 +63,20 @@ nonisolated struct InputPreamp {
         }
         let rms = sqrt(sumSq / Double(max(1, input.count)))
         if rms > 1e-5 {  // ignore digital silence
-            let alpha = rms > env ? envAttack : envRelease
-            env += alpha * (rms - env)
+            fastEnv += fastAlpha * (rms - fastEnv)
+            if fastEnv > speechCeiling {
+                speechCeiling = fastEnv
+            }
+            activeHops += 1
             let maxSafe = 0.85 / max(peak, 1e-6)
-            // Deadzone above -27 dBFS (0.045): normal/loud mics stay untouched at 1.0x
-            let desired = env < 0.045 ? (0.063 / max(env, 1e-4)) : 1.0
+            // Only lift after 300 ms of non-silent audio AND only if the mic has never reached normal speech level (-35 dBFS).
+            // Once a normal mic speaks, speechCeiling stays >= quietThreshold across pauses so distant talkers are never boosted.
+            let desired: Double
+            if activeHops >= 30 && speechCeiling > 1e-5 && speechCeiling < quietThreshold {
+                desired = targetLevel / max(speechCeiling, 1e-4)
+            } else {
+                desired = 1.0
+            }
             let target = min(max(desired, 1.0), min(maxGain, maxSafe))
             let gAlpha = target < gain ? gainDown : gainUp
             gain = min(gain + gAlpha * (target - gain), maxSafe)
@@ -248,10 +263,10 @@ nonisolated struct StudioPolish {
     private var midPow = 0.0
     private var highPow = 0.0
     private var speechSamples = 0
-    private var currentWarmthDB = 1.8
-    private var currentLowDB = -1.6
-    private var currentHighDB = 1.4
-    private var currentAirDB = 1.0
+    private var currentWarmthDB = 0.8
+    private var currentLowDB = -0.8
+    private var currentHighDB = 0.5
+    private var currentAirDB = 0.3
     // Mouth de-click, dynamic de-plosive, 2.8 kHz harshness tamer, and 6.5 kHz de-esser envelopes
     private var clickFast = 0.0
     private var clickSlow = 0.0
@@ -286,10 +301,10 @@ nonisolated struct StudioPolish {
     private let harshRelease = exp(-1.0 / (0.045 * 48_000))      // 45 ms smooth release
     private let fastAttack = exp(-1.0 / (0.005 * 48_000))      // 5 ms FET-style transient catch
     private let fastRelease = exp(-1.0 / (0.100 * 48_000))     // 100 ms musical release
-    private let lvlEnvAttack = exp(-1.0 / (0.15 * 48_000))     // 150 ms level tracker attack
-    private let lvlEnvRelease = exp(-1.0 / (0.70 * 48_000))    // 700 ms smooth level tracker release
-    private let lvlGainDown = exp(-1.0 / (0.08 * 48_000))      // 80 ms gain pull-back when speaking louder
-    private let lvlGainUp = exp(-1.0 / (0.20 * 48_000))        // 200 ms crisp broadcast level ride up
+    private let lvlEnvAttack = exp(-1.0 / (0.18 * 48_000))     // 180 ms level tracker attack
+    private let lvlEnvRelease = exp(-1.0 / (1.80 * 48_000))    // 1.8 s steady release -> no mid-sentence pumping
+    private let lvlGainDown = exp(-1.0 / (0.12 * 48_000))      // 120 ms smooth gain pull-back when speaking louder
+    private let lvlGainUp = exp(-1.0 / (0.40 * 48_000))        // 400 ms smooth level ride up
     private let compAttack = exp(-1.0 / (0.0025 * 48_000))     // 2.5 ms fast vocal compressor attack (catches consonant snaps cleanly)
     private let compRelease = exp(-1.0 / (0.110 * 48_000))     // 110 ms smooth release
     private let sibAttack = exp(-1.0 / (0.003 * 48_000))       // 3 ms sibilant catch
@@ -311,10 +326,10 @@ nonisolated struct StudioPolish {
         self.limitPeaks = limitPeaks
         self.sampleRate = sampleRate
         self.hpf = .highPass(frequency: 80, sampleRate: sampleRate)
-        self.warmthShelf = .lowShelf(frequency: 125, gainDB: 1.8, slope: 0.75, sampleRate: sampleRate)
-        self.lowBandEQ = .peaking(frequency: 300, gainDB: -1.6, q: 1.0, sampleRate: sampleRate)
-        self.highBandEQ = .peaking(frequency: 3400, gainDB: 1.4, q: 0.85, sampleRate: sampleRate)
-        self.air = .highShelf(frequency: 10_500, gainDB: 1.0, slope: 0.7, sampleRate: sampleRate)
+        self.warmthShelf = .lowShelf(frequency: 125, gainDB: 0.8, slope: 0.75, sampleRate: sampleRate)
+        self.lowBandEQ = .peaking(frequency: 300, gainDB: -0.8, q: 1.0, sampleRate: sampleRate)
+        self.highBandEQ = .peaking(frequency: 3400, gainDB: 0.5, q: 0.85, sampleRate: sampleRate)
+        self.air = .highShelf(frequency: 10_500, gainDB: 0.3, slope: 0.7, sampleRate: sampleRate)
         self.dcBlocker = .highPass(frequency: 25, sampleRate: sampleRate)
         self.anaLow = .bandPass(frequency: 280, q: 0.8, sampleRate: sampleRate)
         self.anaMid = .bandPass(frequency: 1000, q: 0.8, sampleRate: sampleRate)
@@ -342,10 +357,10 @@ nonisolated struct StudioPolish {
         midPow = 0
         highPow = 0
         speechSamples = 0
-        currentWarmthDB = 1.8
-        currentLowDB = -1.6
-        currentHighDB = 1.4
-        currentAirDB = 1.0
+        currentWarmthDB = 0.8
+        currentLowDB = -0.8
+        currentHighDB = 0.5
+        currentAirDB = 0.3
         warmthShelf.updateCoefficients(from: .lowShelf(frequency: 125, gainDB: currentWarmthDB, slope: 0.75, sampleRate: sampleRate))
         lowBandEQ.updateCoefficients(from: .peaking(frequency: 300, gainDB: currentLowDB, q: 1.0, sampleRate: sampleRate))
         highBandEQ.updateCoefficients(from: .peaking(frequency: 3400, gainDB: currentHighDB, q: 0.85, sampleRate: sampleRate))
@@ -374,11 +389,11 @@ nonisolated struct StudioPolish {
         guard speechSamples >= 12_000, midPow > 1e-9 else { return }
         let lowVsMidDB = 10 * log10((lowPow + 1e-12) / (midPow + 1e-12))
         let highVsMidDB = 10 * log10((highPow + 1e-12) / (midPow + 1e-12))
-        // SM7B-style broadcast curve: rich 125 Hz chest warmth + clean 300 Hz de-mud + balanced 3.4 kHz presence
-        let targetLowDB = min(1.0, max(-3.0, (-1.0 - lowVsMidDB) * 0.35))
-        let targetWarmthDB = min(2.8, max(0.5, 1.8 + (-1.0 - lowVsMidDB) * 0.15))
-        let targetHighDB = min(2.8, max(-2.0, (-7.5 - highVsMidDB) * 0.35))
-        let targetAirDB = targetHighDB > 0 ? min(1.8, 0.6 + 0.4 * targetHighDB) : max(-1.0, 0.4 * targetHighDB)
+        // Subtle adaptive voice EQ: keeps normal voices natural while gently correcting muffled or harsh mics
+        let targetLowDB = min(0.6, max(-2.0, (-1.0 - lowVsMidDB) * 0.30))
+        let targetWarmthDB = min(1.6, max(0.0, 0.8 + (-1.0 - lowVsMidDB) * 0.15))
+        let targetHighDB = min(1.8, max(-1.5, (-7.5 - highVsMidDB) * 0.32))
+        let targetAirDB = targetHighDB > 0 ? min(1.0, 0.2 + 0.35 * targetHighDB) : max(-0.8, 0.35 * targetHighDB)
 
         currentWarmthDB += eqSmooth * (targetWarmthDB - currentWarmthDB)
         currentLowDB += eqSmooth * (targetLowDB - currentLowDB)
@@ -418,7 +433,7 @@ nonisolated struct StudioPolish {
                     if speechSamples < 480_000 { speechSamples += 1 }
                 }
 
-                // 0a) Real-time Mouth De-click: complementary 2.5 kHz split softens sub-2 ms saliva/lip clicks cleanly
+                // 0a) Real-time Mouth De-click: softens isolated sub-2 ms wet saliva clicks in quiet gaps without touching speech consonants
                 clickLP += clickLPAlpha * (x - clickLP)
                 let hiClick = x - clickLP
                 let aHi = abs(hiClick)
@@ -426,8 +441,8 @@ nonisolated struct StudioPolish {
                 clickFast = cfCoeff * clickFast + (1 - cfCoeff) * aHi
                 clickSlow = clickSlowAlpha * clickSlow + (1 - clickSlowAlpha) * aHi
                 let targetClick: Double
-                if clickFast > 0.004 && clickFast < 0.14 && rms < 0.09 && clickFast > 3.2 * max(clickSlow, 0.0005) {
-                    let ratio = (clickFast / max(clickSlow, 0.0005) - 3.2) / 3.0
+                if clickFast > 0.005 && clickFast < 0.14 && midEnv < 0.008 && rms < 0.020 && clickFast > 5.0 * max(clickSlow, 0.0005) {
+                    let ratio = (clickFast / max(clickSlow, 0.0005) - 5.0) / 3.0
                     targetClick = min(0.78, max(0.0, ratio * 0.78))
                 } else {
                     targetClick = 0
@@ -490,10 +505,10 @@ nonisolated struct StudioPolish {
                 deEssAtten = dCoeff * deEssAtten + (1 - dCoeff) * targetDeEss
                 x -= deEssAtten * sib
 
-                // 3) Stage A — Speech-gated broadcast auto-leveler (targets -17.5 dBFS active speech ≈ -16..-18 LUFS podcast)
-                // Updates ONLY on clear speech (> -36 dBFS) so soft breaths/onsets never over-boost, and HOLDS rock-steady
-                // across brief word pauses (zero onset pumping), staying at 1.0x until real speech is heard.
-                if rms > 0.0158 {  // > -36 dBFS: clear vocal body (not quiet breath/room floor)
+                // 3) Stage A — Speech-gated auto-leveler (targets -19 dBFS active speech)
+                // Updates ONLY on clear speech (> -34 dBFS) so soft breaths/residual background never over-boost,
+                // and holds steady across brief word pauses.
+                if rms > 0.020 {  // > -34 dBFS: clear vocal body
                     if !seenSpeech {
                         speechLevelEnv = rms
                         seenSpeech = true
@@ -504,8 +519,8 @@ nonisolated struct StudioPolish {
                 }
                 let targetLevelGain: Double
                 if seenSpeech {
-                    // Hold steady mic gain across speech & short pauses (up to +12 dB / -6 dB, zero limiter slam)
-                    targetLevelGain = min(4.0, max(0.5, 0.135 / max(speechLevelEnv, 0.018)))
+                    // Hold steady mic gain across speech & short pauses (up to +11 dB / -6 dB, zero limiter slam)
+                    targetLevelGain = min(3.5, max(0.5, 0.125 / max(speechLevelEnv, 0.020)))
                 } else {
                     targetLevelGain = 1.0
                 }
@@ -513,7 +528,7 @@ nonisolated struct StudioPolish {
                 levelGain = gCoeff * levelGain + (1 - gCoeff) * targetLevelGain
                 x *= levelGain
 
-                // 4) Stage B — Fast FET/opto broadcast vocal compressor (tames sharp syllables cleanly before limiter)
+                // 4) Stage B — Gentle vocal compressor (tames sharp syllables cleanly before limiter)
                 let axFast = abs(x)
                 let fCoeff = axFast > fastEnv ? fastAttack : fastRelease
                 fastEnv = fCoeff * fastEnv + (1 - fCoeff) * axFast
@@ -522,9 +537,9 @@ nonisolated struct StudioPolish {
                     compTarget = 1.0
                 } else {
                     let levelDB = 20 * log10(fastEnv)
-                    let thresholdDB = -14.0
+                    let thresholdDB = -12.0
                     let kneeDB = 6.0
-                    let ratio = 3.2
+                    let ratio = 2.4
                     let over = levelDB - thresholdDB
                     let reductionDB: Double
                     if over <= -kneeDB / 2 {
@@ -535,17 +550,17 @@ nonisolated struct StudioPolish {
                     } else {
                         reductionDB = (1 / ratio - 1) * over
                     }
-                    compTarget = pow(10, (reductionDB + 1.0) / 20)
+                    compTarget = pow(10, reductionDB / 20)
                 }
                 let cCoeff = compTarget < compGain ? compAttack : compRelease
                 compGain = cCoeff * compGain + (1 - cCoeff) * compTarget
                 x *= compGain
 
-                // 5) Subtle analog/tube harmonic warmth (RødeCaster/Neve-style: gentle 2nd+3rd harmonics, 18% wet, DC-blocked)
+                // 5) Subtle harmonic warmth (gentle 2nd+3rd harmonics, 8% wet, DC-blocked)
                 if x != 0 {
-                    let drive = 1.35
-                    let sat = (tanh(drive * x) / drive) + 0.025 * x * x
-                    x = dcBlocker.process(0.82 * x + 0.18 * sat)
+                    let drive = 1.15
+                    let sat = (tanh(drive * x) / drive) + 0.015 * x * x
+                    x = dcBlocker.process(0.92 * x + 0.08 * sat)
                 }
             }
 
