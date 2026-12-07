@@ -108,6 +108,30 @@ import Testing
     }
 }
 
+@Test func inputPreampDoesNotBoostBackgroundVoiceDuringLongPause() {
+    var preamp = InputPreamp(enabled: true, look: 2)
+    // 2 s of normal foreground speech (~-25 dBFS RMS)
+    for hopIdx in 0..<200 {
+        let frame = (0..<480).map { j in
+            let n = hopIdx * 480 + j
+            return Float(0.08 * sin(2 * Double.pi * 320 * Double(n) / 48_000))
+        }
+        let (scaled, outGain) = preamp.scaleInput(frame)
+        #expect(outGain == 1.0)
+        #expect(scaled == frame)
+    }
+    // 15 s pause with a quiet nearby background talker (~-42 dBFS RMS)
+    for hopIdx in 0..<1500 {
+        let frame = (0..<480).map { j in
+            let n = hopIdx * 480 + j
+            return Float(0.011 * sin(2 * Double.pi * 440 * Double(n) / 48_000))
+        }
+        let (scaled, outGain) = preamp.scaleInput(frame)
+        #expect(outGain == 1.0)
+        #expect(scaled == frame)
+    }
+}
+
 @Test func adaptiveEQRespondsDifferentlyToMuffledVsHarshBrightMics() {
     // Muffled mic: strong 260 Hz + 1 kHz, almost no 4.2 kHz presence
     var muffledPolish = StudioPolish(enabled: true)
