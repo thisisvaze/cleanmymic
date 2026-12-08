@@ -84,8 +84,8 @@ import Testing
             inputRMS += frame.reduce(0.0) { $0 + Double($1 * $1) }
         }
     }
-    // Model sees > 12 dB boosted signal (well inside DFN3's operating range), while output returns within 0.5 dB of original
-    #expect(scaledPeak > 0.006)
+    // Model sees > 10 dB boosted signal (well inside DFN3's flat operating range), while output returns within 0.5 dB of original
+    #expect(scaledPeak > 0.0045)
     let ratioDB = abs(10 * log10(restoredRMS / max(inputRMS, 1e-12)))
     #expect(ratioDB < 0.5)
 }
@@ -130,6 +130,40 @@ import Testing
         #expect(outGain == 1.0)
         #expect(scaled == frame)
     }
+}
+
+@Test func inputPreampDoesNotSlamGainDownAfterQuietIntroBeforeSpeech() {
+    var preamp = InputPreamp(enabled: true, look: 2)
+    // 3 s of -55 dBFS room noise before the user speaks
+    var introMaxGain = 1.0
+    for hopIdx in 0..<300 {
+        let frame = (0..<480).map { j in
+            let n = hopIdx * 480 + j
+            return Float(0.0025 * sin(2 * Double.pi * 180 * Double(n) / 48_000))
+        }
+        let (_, outGain) = preamp.scaleInput(frame)
+        introMaxGain = max(introMaxGain, outGain)
+    }
+    // User starts speaking at -37 dBFS (0.02 peak / 0.014 RMS): gain must relax gradually (<= 1.5 dB over 200 ms)
+    var prevGain = introMaxGain
+    var maxDrop200msDB = 0.0
+    var windowGains: [Double] = []
+    for hopIdx in 0..<100 {
+        let frame = (0..<480).map { j in
+            let n = hopIdx * 480 + j
+            return Float(0.020 * sin(2 * Double.pi * 320 * Double(n) / 48_000))
+        }
+        let (_, outGain) = preamp.scaleInput(frame)
+        windowGains.append(outGain)
+        if windowGains.count > 20 {
+            let old = windowGains.removeFirst()
+            maxDrop200msDB = max(maxDrop200msDB, 20 * log10(old / max(outGain, 1e-6)))
+        }
+        prevGain = outGain
+    }
+    #expect(introMaxGain < 4.5)  // gentle intro ramp, never +24 dB on room noise
+    #expect(maxDrop200msDB < 2.0)  // stays slower than DFN3's 1 s ERB normalizer
+    #expect(prevGain < introMaxGain)  // smoothly settles back toward 1.0x
 }
 
 @Test func adaptiveEQRespondsDifferentlyToMuffledVsHarshBrightMics() {

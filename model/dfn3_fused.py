@@ -6,13 +6,14 @@ guide branch (`hold-10k`) inside a single Core ML `.mlpackage` with shared STFT
 feature normalizers and zero extra latency (40 ms total: 20 ms window + 20 ms
 lookahead).
 
-The in-graph combiner computes a strictly attenuating (<= 1.0) causal ERB mask
-from the guide-to-clean amplitude ratio, applied equally to the clean branch's
-real and imaginary bins:
-- Never boosts (> 1.0), never shifts phase, and never trusts guide energy above
-  8 kHz, avoiding EQ coloration and high-frequency fizz on solo speech.
-- Suppresses nearby talkers and residual background by 30-70 dB where the guide
-  branch detects non-foreground audio, opening within ~10 ms on voice onset.
+The in-graph combiner applies:
+- A strictly attenuating (<= 1.0) causal ERB + per-bin DF (0-4.8 kHz) mask from
+  the guide-to-clean amplitude ratio, ignoring guide energy above 8 kHz so clean
+  wideband speech stays flat with zero high-frequency fizz while nearby talkers
+  (including overlapping harmonics) are suppressed by 35-65 dB.
+- A gated dropout-rescue blend (active only when stock DFN3 suppresses a narrowband
+  or quiet foreground voice by >3x relative to the guide branch, rolled off above
+  4 kHz so it never adds high-frequency brightness on wideband mics).
 
 Run `uv run --locked model/dfn3_fused.py <clean.ckpt.best> <guide.pt>` to verify
 offline == streaming parity and silence finiteness.
@@ -61,9 +62,11 @@ class DFN3Fused(nn.Module):
         "h_enc_g",
         "h_erb_g",
         "h_df_g",
-        # Causal mask smoothers (stored as offset from 1.0 so zero init == unity gain)
+        # Causal mask smoothers (g_bb/g_erb/g_bin offset from 1.0; w_res zero-init)
         "g_bb",
         "g_erb",
+        "g_bin",
+        "w_res",
     ]
     window = WINDOW
 
@@ -73,18 +76,32 @@ class DFN3Fused(nn.Module):
         guide_model: dfn3.DFN3,
         knee: float = 0.45,
         bb_knee: float = 0.35,
+        bin_knee: float = 0.35,
         power: float = 1.5,
         a_open: float = 0.80,
         a_close: float = 0.25,
+        a_bin_close: float = 0.35,
+        rescue_eg_lo: float = 0.08,
+        rescue_eg_hi: float = 0.24,
+        rescue_lo: float = 3.0,
+        rescue_hi: float = 6.0,
+        a_res: float = 0.25,
     ):
         super().__init__()
         self.clean = clean_model
         self.guide = guide_model
         self.knee = float(knee)
         self.bb_knee = float(bb_knee)
+        self.bin_knee = float(bin_knee)
         self.power = float(power)
         self.a_open = float(a_open)
         self.a_close = float(a_close)
+        self.a_bin_close = float(a_bin_close)
+        self.rescue_eg_lo = float(rescue_eg_lo)
+        self.rescue_eg_hi = float(rescue_eg_hi)
+        self.rescue_lo = float(rescue_lo)
+        self.rescue_hi = float(rescue_hi)
+        self.a_res = float(a_res)
 
         erb_fb = clean_model.erb_fb.clone()  # [481, 32]
         erb_inv = clean_model.mask.erb_inv_fb.clone()  # [32, 481]
@@ -95,6 +112,7 @@ class DFN3Fused(nn.Module):
         hi_mask = (erb_fc > 8000.0).float()
         ref_w = ((erb_fc >= 4000.0) & (erb_fc <= 8000.0)).float()
         ref_w = ref_w / ref_w.sum()
+        rescue_cap = torch.clamp(1.0 - (freqs - 4000.0) / 4000.0, 0.0, 1.0)
 
         # Pre-bake 3-bin [0.25, 0.5, 0.25] frequency smoothing into ERB->bin projection
         inv_pad = F.pad(erb_inv, (1, 1), mode="replicate")
@@ -107,6 +125,7 @@ class DFN3Fused(nn.Module):
         self.register_buffer("sb_w", sb_w)
         self.register_buffer("hi_mask", hi_mask)
         self.register_buffer("ref_w", ref_w)
+        self.register_buffer("rescue_cap", rescue_cap)
 
     def initial_state(self, b: int = 1):
         z = lambda *s: torch.zeros(b, *s)
@@ -126,6 +145,8 @@ class DFN3Fused(nn.Module):
             "h_df_g": torch.zeros(2, b, HIDDEN),
             "g_bb": z(1),
             "g_erb": z(NB_ERB),
+            "g_bin": z(NB_DF),
+            "w_res": z(1),
         }
 
     @staticmethod
@@ -215,7 +236,9 @@ class DFN3Fused(nn.Module):
         y_im = torch.cat([df_im, (g * o_im)[..., NB_DF:]], -1)
         return y_re, y_im
 
-    def _mask_step(self, ud_re, ud_im, ug_re, ug_im, g_bb_prev, g_erb_prev):
+    def _combine_step(
+        self, ud_re, ud_im, ug_re, ug_im, g_bb_prev, g_erb_prev, g_bin_prev, w_res_prev
+    ):
         Pd = (ud_re * ud_re + ud_im * ud_im) @ self.erb_fb  # [B, 32]
         Pg = (ug_re * ug_re + ug_im * ug_im) @ self.erb_fb  # [B, 32]
         ed = torch.sqrt(Pd + 1e-16)
@@ -255,7 +278,40 @@ class DFN3Fused(nn.Module):
         g_erb = g_erb_prev + a_erb * (tgt_erb - g_erb_prev)
 
         G_bins = (g_erb @ self.erb_inv_smooth).clamp(0.0, 1.0)
-        return G_bins, g_bb, g_erb
+
+        # Fine per-bin strictly-attenuating mask inside 0-4.8 kHz DF band for overlapping talkers
+        md = torch.sqrt(ud_re[:, :NB_DF] ** 2 + ud_im[:, :NB_DF] ** 2 + 1e-16)
+        mg = torch.sqrt(ug_re[:, :NB_DF] ** 2 + ug_im[:, :NB_DF] ** 2 + 1e-16)
+        rb = mg / (md + 1e-8)
+        raw_b = torch.where(
+            rb >= self.bin_knee,
+            torch.ones_like(rb),
+            torch.maximum(
+                rb, torch.pow((rb / self.bin_knee).clamp(0.0, 1.0), self.power)
+            ),
+        )
+        w_md = ((md - 1e-4) / 3e-4).clamp(0.0, 1.0)
+        tgt_b = G_bins[:, :NB_DF] * (1.0 - w_md) + raw_b * w_md
+        a_b = torch.where(tgt_b > g_bin_prev, self.a_open, self.a_bin_close)
+        g_bin = g_bin_prev + a_b * (tgt_b - g_bin_prev)
+        G_bins = torch.cat(
+            [torch.minimum(G_bins[:, :NB_DF], g_bin), G_bins[:, NB_DF:]], 1
+        )
+
+        # Rescue frames where stock DFN3 drops out on narrowband/quiet speech while guide keeps it
+        level_gate = (
+            (eg_bb - self.rescue_eg_lo) / (self.rescue_eg_hi - self.rescue_eg_lo)
+        ).clamp(0.0, 1.0)
+        ratio_gate = (
+            (r_bb - self.rescue_lo) / (self.rescue_hi - self.rescue_lo)
+        ).clamp(0.0, 1.0)
+        tgt_res = level_gate * ratio_gate
+        w_res = w_res_prev + self.a_res * (tgt_res - w_res_prev)
+
+        mr, mi = ud_re * G_bins, ud_im * G_bins
+        out_re = mr * (1.0 - w_res) + (ug_re * self.rescue_cap) * w_res
+        out_im = mi * (1.0 - w_res) + (ug_im * self.rescue_cap) * w_res
+        return out_re, out_im, g_bb, g_erb, g_bin, w_res
 
     def step(self, x, **state):
         if len(state) < len(self.state_names):
@@ -317,10 +373,17 @@ class DFN3Fused(nn.Module):
         ud_re, ud_im = yd_re * inv_w, yd_im * inv_w
         ug_re, ug_im = yg_re * inv_w, yg_im * inv_w
 
-        G_bins, g_bb, g_erb = self._mask_step(
-            ud_re, ud_im, ug_re, ug_im, state["g_bb"] + 1.0, state["g_erb"] + 1.0
+        out_re, out_im, g_bb, g_erb, g_bin, w_res = self._combine_step(
+            ud_re,
+            ud_im,
+            ug_re,
+            ug_im,
+            state["g_bb"] + 1.0,
+            state["g_erb"] + 1.0,
+            state["g_bin"] + 1.0,
+            state["w_res"],
         )
-        y_out = torch.cat([ud_re * G_bins, ud_im * G_bins], 1)[:, None]
+        y_out = torch.cat([out_re, out_im], 1)[:, None]
 
         return (
             y_out,
@@ -339,6 +402,8 @@ class DFN3Fused(nn.Module):
             h_df_g,
             g_bb - 1.0,
             g_erb - 1.0,
+            g_bin - 1.0,
+            w_res,
         )
 
     def forward(self, wav):
@@ -376,15 +441,24 @@ class DFN3Fused(nn.Module):
 
         g_bb = torch.ones(b, 1, device=wav.device)
         g_erb = torch.ones(b, NB_ERB, device=wav.device)
-        gains = []
+        g_bin = torch.ones(b, NB_DF, device=wav.device)
+        w_res = torch.zeros(b, 1, device=wav.device)
+        out_re, out_im = [], []
         for t in range(T):
-            G_bins, g_bb, g_erb = self._mask_step(
-                ud_re[:, t], ud_im[:, t], ug_re[:, t], ug_im[:, t], g_bb, g_erb
+            fr, fi, g_bb, g_erb, g_bin, w_res = self._combine_step(
+                ud_re[:, t],
+                ud_im[:, t],
+                ug_re[:, t],
+                ug_im[:, t],
+                g_bb,
+                g_erb,
+                g_bin,
+                w_res,
             )
-            gains.append(G_bins)
-        G_all = torch.stack(gains, dim=1)
+            out_re.append(fr)
+            out_im.append(fi)
 
-        Y = torch.complex(ud_re * G_all, ud_im * G_all)
+        Y = torch.complex(torch.stack(out_re, dim=1), torch.stack(out_im, dim=1))
         frames = torch.fft.irfft(Y[:, LOOK:], n=FFT) * win
         return (frames[:, 1:, :HOP] + frames[:, :-1, HOP:]).flatten(1)[:, :n]
 

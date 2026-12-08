@@ -1,7 +1,7 @@
 // Broadcast DSP around the neural model (48 kHz mono, zero extra latency):
-// - InputPreamp (pre-model, transparently undone post-model): smoothly lifts genuinely quiet mics (< -35 dBFS)
-//   toward -31 dBFS so DFN3's running norms never starve, while staying latched at 1.0x on normal mics so pauses
-//   never boost nearby background talkers.
+// - InputPreamp (pre-model, transparently undone post-model): smoothly lifts genuinely starving mics (< -50 dBFS)
+//   up to +12 dB toward -44 dBFS so DFN3's running norms never starve, while staying latched at 1.0x on normal mics
+//   so pauses never boost nearby background talkers.
 // - StudioPolish (post-model, when `enabled` is on):
 //   1. 80 Hz Butterworth high-pass (removes desk thumps, AC rumble, DC)
 //   2. Real-time Mouth De-click (softens sub-2 ms 2.5+ kHz wet saliva/lip-smack impulses) + Dynamic 115 Hz De-plosive ("p"/"b" pops)
@@ -12,9 +12,11 @@
 //   7. Peak safety limiter (-1 dBTP) when `limitPeaks` is on (prevents Core ML overshoots clipping Core Audio)
 import Foundation
 
-/// Transparent pre-model mic preamp that prevents quiet-mic voice dropouts (e.g. far-field rooms or leaning back).
-/// Scales genuinely quiet inputs (< -35 dBFS) up toward -31 dBFS for the neural model, then divides output frames by
-/// the time-aligned ramped gain (`look` hops delayed) so perceived loudness stays unchanged without pumping.
+/// Transparent pre-model mic preamp that prevents extreme quiet-mic dropouts (e.g. -60 dBFS far-field mics).
+/// Scales genuinely starving inputs (< -50 dBFS) smoothly up to +12 dB toward -44 dBFS for the neural model,
+/// then divides output frames by the time-aligned ramped gain (`look` hops delayed) so perceived loudness stays
+/// unchanged. Slow 8 s relaxation keeps any gain return below DFN3's 1 s normalizer so speech after a quiet
+/// room intro is never misclassified as a distant talker.
 nonisolated struct InputPreamp {
     var enabled: Bool
     private let look: Int
@@ -29,11 +31,11 @@ nonisolated struct InputPreamp {
 
     // Per-10ms-hop constants at 48 kHz (hop = 480):
     private let fastAlpha = 1.0 - exp(-480.0 / (0.12 * 48_000))   // 120 ms syllable-scale RMS tracker
-    private let gainDown = 1.0 - exp(-480.0 / (0.15 * 48_000))    // 150 ms smooth back-off (hard peak cap still guards spikes)
-    private let gainUp = 1.0 - exp(-480.0 / (2.0 * 48_000))       // 2 s smooth rise -> stays slower than DFN3 ERB norm
-    private let quietThreshold = 0.018                             // -35 dBFS: normal mics stay at 1.0x permanently
-    private let targetLevel = 0.028                                // -31 dBFS target for genuinely starving far-field mics
-    private let maxGain = 20.0                                     // up to +26 dB for -60 dBFS far-field mics
+    private let gainDown = 1.0 - exp(-480.0 / (8.0 * 48_000))     // 8 s gentle back-off (< 1 dB/s, invisible to DFN3's 1 s ERB norm)
+    private let gainUp = 1.0 - exp(-480.0 / (3.0 * 48_000))       // 3 s smooth rise
+    private let quietThreshold = 0.0032                            // -50 dBFS: normal and soft mics stay at 1.0x permanently
+    private let targetLevel = 0.0063                               // -44 dBFS target: comfortably inside DFN3's flat operating range
+    private let maxGain = 4.0                                      // up to +12 dB (lifts -60 dBFS -> -48 dBFS without saturating speech onset)
 
     init(enabled: Bool = false, look: Int = 2) {
         self.enabled = enabled
@@ -62,18 +64,18 @@ nonisolated struct InputPreamp {
             if av > peak { peak = av }
         }
         let rms = sqrt(sumSq / Double(max(1, input.count)))
-        if rms > 1e-5 {  // ignore digital silence
+        if rms > 1e-4 {  // ignore digital silence and sub--80 dBFS idle noise
             fastEnv += fastAlpha * (rms - fastEnv)
             if fastEnv > speechCeiling {
                 speechCeiling = fastEnv
             }
             activeHops += 1
             let maxSafe = 0.85 / max(peak, 1e-6)
-            // Only lift after 300 ms of non-silent audio AND only if the mic has never reached normal speech level (-35 dBFS).
+            // Only lift after 1 s of non-silent audio AND only if the mic has never reached -50 dBFS.
             // Once a normal mic speaks, speechCeiling stays >= quietThreshold across pauses so distant talkers are never boosted.
             let desired: Double
-            if activeHops >= 30 && speechCeiling > 1e-5 && speechCeiling < quietThreshold {
-                desired = targetLevel / max(speechCeiling, 1e-4)
+            if activeHops >= 100 && speechCeiling > 1e-4 && speechCeiling < quietThreshold {
+                desired = targetLevel / max(speechCeiling, 5e-4)
             } else {
                 desired = 1.0
             }
