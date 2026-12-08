@@ -32,6 +32,11 @@ class Step(torch.nn.Module):
 
 
 def _fp16_heavy_ops(op):
+    if op.op_type == "linear":
+        w = op.inputs.get("weight")
+        # Keep ERB filterbank projections in FP32 so squared spectral power never underflows FP16 on quiet mics.
+        if w is not None and getattr(w, "shape", None) in ((32, 481), (481, 32)):
+            return False
     return op.op_type in ("linear", "matmul", "gru")
 
 

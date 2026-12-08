@@ -21,7 +21,7 @@ Download the pre-trained Core ML model package from the latest GitHub Release in
 ```sh
 mkdir -p models
 curl -L -o /tmp/CleanMyMicStudio.mlpackage.zip \
-  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.2.mlpackage.zip
+  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.3.mlpackage.zip
 unzip -q /tmp/CleanMyMicStudio.mlpackage.zip -d models
 ./mac/bundle.sh
 ./mac/driver/build.sh
