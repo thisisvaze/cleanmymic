@@ -9,7 +9,7 @@ A small macOS menu bar app that removes background noise, room echo and nearby v
   </picture>
 </p>
 
-**[Download CleanMyMic 0.2.2 (.pkg)](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.2-arm64.pkg)** · Apple Silicon (M1+), macOS 15+ · **[Hear samples in your browser](https://thisisvaze.github.io/cleanmymic/)**
+**[Download CleanMyMic 0.2.3 (.pkg)](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.3-arm64.pkg)** · Apple Silicon (M1+), macOS 15+ · **[Hear blind A/B samples in your browser](https://thisisvaze.github.io/cleanmymic/#hear)**
 
 ## How it compares on Mac
 
@@ -27,13 +27,13 @@ Scored across all 120 real calls (40 per set) from Krisp's public [Voice Isolati
 
 | Set (40 real calls each) | Raw mic | CleanMyMic Studio | Krisp VI 2.5 HD | DeepFilterNet3 |
 |---|---:|---:|---:|---:|
-| Work calls - Word Error Rate | 26.1% | **10.8%** | **10.3%** | 20.6% |
-| Call center - Word Error Rate | 20.3% | **13.0%** | 14.8% | 19.8% |
-| Phone calls - Word Error Rate | **3.7%** | 5.1% | 4.3% | 6.3% |
-| Work calls - Background voice removed | - | **43.8 dB** | 30.9 dB | 14.8 dB |
-| Call center - Background voice removed | - | **45.7 dB** | 29.4 dB | 18.6 dB |
+| Work calls - Word Error Rate | 26.1% | 12.0% | **10.3%** | 20.6% |
+| Call center - Word Error Rate | 20.3% | **13.2%** | 14.8% | 19.8% |
+| Phone calls - Word Error Rate | **3.7%** | 4.1% | 4.3% | 6.3% |
+| Work calls - Background voice removed | - | **38.4 dB** | 30.9 dB | 14.8 dB |
+| Call center - Background voice removed | - | **41.4 dB** | 29.4 dB | 18.6 dB |
 
-Krisp VI 2.5 HD is Krisp's published benchmark output (not the current Krisp Mac app) and DeepFilterNet3 is stock 0.5.6. On already-filtered phone calls no processor beat raw input. CleanMyMic's background-voice suppression is measured on float output while published Krisp/DFN3 files are 16-bit PCM.
+Krisp VI 2.5 HD is Krisp's published benchmark output (not the current Krisp Mac app) and DeepFilterNet3 is stock 0.5.6. On already-filtered phone calls no processor beat raw input. CleanMyMic is scored on its default app pipeline (float output; published Krisp and DFN3 files are 16-bit PCM).
 
 **[Listen to side-by-side room comparisons in your browser](https://thisisvaze.github.io/cleanmymic/#hear)** (time-aligned, loudness-matched, with a blind mode toggle).
 
@@ -44,11 +44,12 @@ Measured on an M5 Pro (macOS 27.2) running CleanMyMic Studio:
 | | |
 |---|---|
 | Idle in menu bar | **30 MB** memory · **0.0% CPU** (physical mic released, model kept warm so the first word isn't clipped) |
-| Active processing | **0.64 ms** per 10 ms frame (Core ML model, RTF 0.064; 0.97 ms with opt-in Studio Polish; +0.45 ms with opt-in speaker AEC) |
+| Active processing | **0.60 ms** per 10 ms frame (default pipeline, RTF 0.060; 0.69 ms with opt-in Studio Polish; +0.45 ms with opt-in speaker AEC) |
 | Peak memory in a call | **66 MB** memory footprint |
 | Algorithmic latency | **40 ms** (20 ms window + 20 ms lookahead; 0 ms extra for Studio Polish & speaker AEC) |
-| Size | **19 MB** app (incl. Core ML model) · **20.7 MB** signed & notarized installer |
-| Code | **3,348 lines of Swift**, no Electron, no third-party Swift packages |
+| Size | **11.4 MB** app (incl. Core ML model) · **13.9 MB** signed & notarized installer |
+| Network | **None** (no network calls, telemetry or update checker) |
+| Code | **3,350 lines of Swift**, no Electron, no third-party Swift packages |
 
 ## What it does
 
@@ -61,7 +62,7 @@ Measured on an M5 Pro (macOS 27.2) running CleanMyMic Studio:
 
 ## Install
 
-Download [CleanMyMic-0.2.2-arm64.pkg](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.2-arm64.pkg), run the installer (installs the app, virtual microphone driver and Core ML model), restart your Mac so the virtual mic loads, then open **CleanMyMic** from Applications and pick **CleanMyMic** as the mic in Zoom, Meet, Teams or OBS.
+Download [CleanMyMic-0.2.3-arm64.pkg](https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.3-arm64.pkg), run the installer (installs the app, virtual microphone driver and Core ML model), restart your Mac so the virtual mic loads, then open **CleanMyMic** from Applications and pick **CleanMyMic** as the mic in Zoom, Meet, Teams or OBS.
 
 Turn your call app's built-in noise suppression off or to Low so it doesn't double-process your voice.
 
@@ -74,7 +75,7 @@ git clone https://github.com/thisisvaze/cleanmymic.git
 cd cleanmymic
 mkdir -p models
 curl -L -o /tmp/CleanMyMicStudio.mlpackage.zip \
-  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.2.mlpackage.zip
+  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.3.mlpackage.zip
 unzip -q /tmp/CleanMyMicStudio.mlpackage.zip -d models
 ./mac/bundle.sh install
 ./mac/driver/build.sh
@@ -108,4 +109,4 @@ With the app installed and running, `swift mac/micgap.swift` times how long the 
 
 ## License
 
-Original code is [MIT licensed](LICENSE). Pre-trained `CleanMyMicStudio.mlpackage` weights are bundled in the signed installer and attached to each GitHub Release for building from source. The virtual audio driver builds from [BlackHole](https://github.com/ExistentialAudio/BlackHole) (GPL-3.0) and `model/dfn3.py` adapts layers from [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Original code and the released `CleanMyMicStudio.mlpackage` weights are [MIT licensed](LICENSE) (training scripts and datasets are not published). The virtual audio driver builds from [BlackHole](https://github.com/ExistentialAudio/BlackHole) (GPL-3.0) and `model/dfn3.py` adapts layers from [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
