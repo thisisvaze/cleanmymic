@@ -16,13 +16,16 @@ This verifies the Swift app compiles without installing or launching it.
 
 ## Run a local build
 
-Download the pre-trained Core ML model package from the latest GitHub Release into `models/CleanMyMicStudio.mlpackage` (or pass `MODEL=/path/to/model.mlpackage`):
+Download the Studio model and the quiet word recovery archive from the matching release. For a smaller build without the beta feature, omit the second download and unzip step. The installer build requires both.
 
 ```sh
 mkdir -p models
 curl -L -o /tmp/CleanMyMicStudio.mlpackage.zip \
-  https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMicStudio-0.2.3.mlpackage.zip
+  https://github.com/thisisvaze/cleanmymic/releases/download/v0.3.0/CleanMyMicStudio-0.3.0.mlpackage.zip
 unzip -q /tmp/CleanMyMicStudio.mlpackage.zip -d models
+curl -fL -o /tmp/CleanMyMicRecovery.zip \
+  https://github.com/thisisvaze/cleanmymic/releases/download/v0.3.0/CleanMyMicRecovery-0.3.0.zip
+unzip -q /tmp/CleanMyMicRecovery.zip -d models
 ./mac/bundle.sh
 ./mac/driver/build.sh
 ./mac/driver/install.sh
@@ -37,15 +40,19 @@ open mac/build/CleanMyMic.app
 ## First use
 
 1. Open **CleanMyMic** from Applications (it lives in the menu bar).
-2. In Zoom, Meet, Teams, OBS or another app, select **CleanMyMic** as the microphone. Turn that app's built-in noise suppression off or to Low so it doesn't double-process your voice.
+2. Choose your physical mic in the menu. Click **Use as Mac input** for apps set to System Default. If an app has its own mic selected, choose **CleanMyMic** there. Set the app’s noise suppression to Off or Low to avoid double processing.
 3. Allow microphone access when macOS prompts, then try **Mic check** in the CleanMyMic menu with headphones on to compare **Original** and **Cleaned**.
 4. **Ready** means no app is reading from CleanMyMic (your physical mic is released). **In use** means audio is flowing.
 
-The switch at the top right turns cleanup on or off - turning it off passes original audio through without disconnecting the mic. **Settings > Cleanup** also offers opt-in **Keep Bluetooth headphones in high-quality audio**, opt-in **Cancel speaker echo** (via macOS Core Audio Process Taps), and opt-in system-wide default input routing. **Settings > About > Show Log in Finder** opens the local rotating diagnostics log (`~/Library/Logs/CleanMyMic/cleanmymic.log`, no audio or personal data).
+The top switch turns cleanup on or off. Off passes original audio through the same virtual mic. Keep the app running. If CleanMyMic is the Mac input, quitting returns the Mac to the previous input when available. If you change the input in Sound settings, CleanMyMic respects that choice.
+
+With a laptop lid closed, **Automatic** skips the built-in mic even when Sound still lists it as the default. If you explicitly selected the built-in mic, open the lid or choose an external mic from the menu.
+
+**Settings > Cleanup** includes **Keep quiet words audible (beta)**, which may also raise nearby voices. It compares a few seconds of speech in memory and discards the comparison when you end the call or turn cleanup off. **Prefer non-Bluetooth mics in Automatic** only affects the source inside CleanMyMic. You can still select any connected mic directly. **Show Log in Finder** under About opens the local diagnostics log, which contains device and app details but no audio.
 
 ## Build a `.pkg` installer
 
-With `models/CleanMyMicStudio.mlpackage` in place:
+With `models/CleanMyMicStudio.mlpackage` and `models/Recovery` in place:
 
 ```sh
 # Unsigned local test package

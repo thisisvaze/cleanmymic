@@ -6,7 +6,15 @@ set -e
 cd "$(dirname "$0")"
 MODEL="${MODEL:-../models/CleanMyMicStudio.mlpackage}"
 test -d "$MODEL" || { echo "Missing Core ML model package: $MODEL" >&2; exit 1; }
-swift build -c release
+RECOVERY="$PWD/../models/Recovery"
+if [ -d "$RECOVERY" ]; then
+  (cd "$RECOVERY" && shasum -a 256 -c ../../mac/Sherpa/SHA256SUMS.txt)
+  swift build -c release -Xswiftc -DRECOVERY -Xswiftc -I -Xswiftc "$PWD/Sherpa" \
+    -Xlinker -L"$RECOVERY" -Xlinker -lsherpa-onnx-c-api \
+    -Xlinker -rpath -Xlinker '@executable_path/../Frameworks'
+else
+  swift build -c release
+fi
 APP=build/CleanMyMic.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -18,7 +26,20 @@ trap 'rm -rf "$TMP"' EXIT
 xcrun coremlcompiler compile "$MODEL" "$TMP" > /dev/null
 COMPILED=$(find "$TMP" -maxdepth 1 -name '*.mlmodelc' | head -n 1)
 mv "$COMPILED" "$APP/Contents/Resources/CleanMyMicStudio.mlmodelc"
-ID=$(security find-identity -v -p codesigning | awk '/Developer ID Application/ {print $2; exit}')
+ID=${APPLICATION_IDENTITY:-$(security find-identity -v -p codesigning | awk '/Developer ID Application/ {print $2; exit}')}
+if [ -d "$RECOVERY" ]; then
+  mkdir -p "$APP/Contents/Frameworks" "$APP/Contents/Resources/Notices"
+  cp "$RECOVERY/QuietWords.bin" "$RECOVERY/CAM++.onnx" ../THIRD_PARTY_NOTICES.md ../LICENSE "$APP/Contents/Resources/"
+  cp "$RECOVERY"/Notices/*.txt "$APP/Contents/Resources/Notices/"
+  cp "$RECOVERY/libonnxruntime.dylib" "$RECOVERY/libsherpa-onnx-c-api.dylib" "$APP/Contents/Frameworks/"
+  for lib in "$APP"/Contents/Frameworks/*.dylib; do
+    if [ -n "$ID" ]; then
+      codesign --force --options runtime --timestamp --sign "$ID" "$lib"
+    else
+      codesign --force --sign - "$lib"
+    fi
+  done
+fi
 if [ -n "$ID" ]; then
   codesign --force --options runtime --timestamp --entitlements installer/entitlements.plist --sign "$ID" "$APP"
 else

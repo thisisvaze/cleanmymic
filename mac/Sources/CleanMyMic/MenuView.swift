@@ -12,13 +12,13 @@ struct MenuView: View {
     }
 
     private var subtitle: String {
-        if controller.noiseRemoval { return stateLabel }
-        if controller.isRunning { return "Off · Passthrough" }
-        return stateLabel == "Ready" ? "Off" : "Off · \(stateLabel)"
+        if controller.needsAttention { return stateLabel }
+        if !controller.noiseRemoval { return "Original mic · \(stateLabel)" }
+        return "Cleanup on · \(stateLabel)"
     }
 
     private var micNote: String? {
-        if controller.preferredMissing { return "Using \(controller.microphoneName)" }
+        if controller.usingFallback { return "Using \(controller.microphoneName)" }
         if controller.inputUID.isEmpty { return controller.microphoneName }
         return nil
     }
@@ -38,11 +38,11 @@ struct MenuView: View {
                     }
                 }
                 Spacer()
-                Toggle("CleanMyMic", isOn: $controller.noiseRemoval)  // the main switch: what calls get
+                Toggle("Cleanup", isOn: $controller.noiseRemoval)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .help("Off switches Mac Sound away from CleanMyMic and passes original audio to apps using it")
+                    .help("Off passes your original voice through the same microphone")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -60,29 +60,29 @@ struct MenuView: View {
                     .padding(.horizontal, 10).padding(.bottom, 6)
             }
 
-            if controller.noiseRemoval {
-                Divider().padding(.horizontal, 10)
-                VStack(alignment: .leading, spacing: 4) {
-                    Picker("Mic", selection: $controller.inputUID) {
-                        Text("Automatic").tag("")
-                        if controller.preferredMissing {
-                            Text("\(controller.preferredName) (offline)").tag(controller.inputUID)
-                        }
-                        ForEach(controller.microphones) { Text($0.name).tag($0.uid) }
+            Divider().padding(.horizontal, 10)
+            VStack(alignment: .leading, spacing: 4) {
+                Picker("Mic", selection: $controller.inputUID) {
+                    Text("Automatic").tag("")
+                    if controller.preferredMissing {
+                        Text("\(controller.preferredName) (offline)").tag(controller.inputUID)
                     }
-                    .controlSize(.small)
-                    .help("Using \(controller.microphoneName) · Choose CleanMyMic in your call app")
-                    if let micNote {
-                        Text(micNote)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
+                    ForEach(controller.microphones) { Text($0.name).tag($0.uid) }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .controlSize(.small)
+                .help("Choose the physical microphone feeding CleanMyMic")
+                if let micNote {
+                    Text(micNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
 
+            if controller.noiseRemoval {
                 Divider().padding(.horizontal, 10)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
@@ -121,6 +121,17 @@ struct MenuView: View {
 
             Divider().padding(.horizontal, 10)
             VStack(spacing: 0) {
+                if controller.systemRouting.enabled {
+                    Label("Mac input", systemImage: "checkmark")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 6).padding(.vertical, 4)
+                } else if !controller.needsAttention {
+                    MenuRow("Use as Mac input") { controller.systemRouting.setEnabled(true) }
+                        .disabled(controller.systemRouting.switching)
+                        .help("Use CleanMyMic in apps set to System Default")
+                }
                 MenuRow("Settings…") {
                     dismiss()
                     openWindow(id: "settings")

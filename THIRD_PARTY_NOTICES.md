@@ -18,3 +18,11 @@ Original CleanMyMic code and documentation use the root [MIT license](LICENSE). 
 ## Models and dependencies
 
 Pre-trained Core ML model weights (`CleanMyMicStudio.mlpackage`) are kept outside git, bundled in the signed installer, and attached to GitHub Releases so users can build from source. The released weights are MIT licensed (same as the root [LICENSE](LICENSE)); training scripts and datasets are not published. Python export dependencies are listed in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock) and retain their own licenses.
+
+## Quiet word recovery
+
+The optional controller weights (`QuietWords.bin`) use the root MIT license. Training used resampled, mixed and level-adjusted clips from [CSTR VCTK 0.92](https://doi.org/10.7488/ds/2645) by Junichi Yamagishi, Christophe Veaux and Kirsten MacDonald and [LibriSpeech](https://www.openslr.org/12/) by Panayotov et al. (both [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), with CC0 sounds from Freesound by Q.K. (56236), oen (263555) and Sorinious_Genious (561102). No training audio is included.
+
+- [IIC / 3D-Speaker CAM++](https://www.modelscope.cn/models/iic/speech_campplus_sv_en_voxceleb_16k/summary) ([Wang et al.](https://arxiv.org/abs/2303.00332)), Apache-2.0. The [sherpa-onnx conversion](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx) is renamed `CAM++.onnx` and otherwise unchanged.
+- [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.4) (Apache-2.0) and [ONNX Runtime 1.28.2](https://github.com/microsoft/onnxruntime/tree/v1.28.2) (MIT). The C header and two runtime libraries come from the [arm64 core wheel](https://pypi.org/project/sherpa-onnx-core/2.0.4/). The libraries are re-signed for the app.
+- Full license texts and dependency notices accompany these files in `Notices` inside the release archive and the app’s Resources. See `Notices/SOURCES.txt` for upstream versions. The source for Eigen (MPL-2.0) is [available here](https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz).

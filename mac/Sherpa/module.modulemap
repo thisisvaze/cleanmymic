@@ -1,0 +1,4 @@
+module SherpaOnnx [system] {
+    header "../../models/Recovery/c-api.h"
+    export *
+}

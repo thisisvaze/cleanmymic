@@ -42,17 +42,17 @@ struct SettingsView: View {
 
     @ViewBuilder private var cleanup: some View {
         Section {
-            Toggle("Use as the Mac’s default input", isOn: Binding(
-                get: { controller.systemRouting.enabled }, set: { controller.setUseSystemInput($0) }))
+            Toggle("Use CleanMyMic as Mac input", isOn: Binding(
+                get: { controller.systemRouting.enabled }, set: { controller.systemRouting.setEnabled($0) }))
+                .disabled(controller.systemRouting.switching || (!controller.systemRouting.enabled && controller.needsAttention))
+            if let message = controller.systemRouting.error { Text(message).foregroundStyle(.orange) }
         } footer: {
-            Text("Apps using the system default get CleanMyMic while cleanup is on. Choosing another input in Sound settings turns this option off.")
+            Text("For apps set to System Default. The menu switch changes cleanup without switching mics. Quitting returns the Mac to its previous input.")
         }
         Section {
-            Toggle("Keep Bluetooth headphones in high-quality audio", isOn: Binding(
-                get: { controller.systemRouting.avoidBluetoothInput },
-                set: { controller.setAvoidBluetoothInput($0) }))
+            Toggle("Prefer non-Bluetooth mics in Automatic", isOn: $controller.avoidBluetoothInput)
         } footer: {
-            Text("Switches the Mac’s default input away from AirPods and other Bluetooth headsets so music and calls stay in full stereo. Turn off when you want to use a Bluetooth mic.")
+            Text("Helps keep headphone audio in stereo. Only affects CleanMyMic’s next automatic mic choice. You can still pick a Bluetooth mic in the menu.")
         }
         Section {
             LabeledContent("Strength") {
@@ -69,6 +69,13 @@ struct SettingsView: View {
         } footer: {
             Text("How much background noise to remove when CleanMyMic is on. Lower keeps more of your voice's character.")
         }
+#if RECOVERY
+        Section {
+            Toggle("Keep quiet words audible (beta)", isOn: $controller.quietWords)
+        } footer: {
+            Text(controller.recoveryWarning ?? "Checks the last few seconds of speech on this Mac to help when your voice fades. It can also make nearby voices louder.")
+        }
+#endif
         Section {
             Toggle("Studio polish", isOn: $controller.studioPolish)
         } footer: {

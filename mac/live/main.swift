@@ -39,8 +39,9 @@ if checkBypass {
                  "The model ran while noise removal was off")
     enhancer.mix = 1
     fresh.mix = 1
-    for _ in 0..<8 {
+    for i in 0..<8 {
         let resumed = try enhancer.process(voice), expected = try fresh.process(voice)
+        if i <= enhancer.look { precondition(resumed == voice, "Gap while restarting cleanup") }
         precondition(zip(resumed, expected).allSatisfy { abs($0 - $1) < 1e-5 }, "Stale model state after bypass")
     }
     print("PASS: original voice is unchanged and cleanup resumes without stale speech")

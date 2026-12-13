@@ -10,7 +10,7 @@ From the repository root:
 swift build -c release --package-path mac
 swift test --package-path mac
 python3 mac/installer/verify.py
-swiftc -O mac/live/main.swift mac/Sources/CleanMyMic/Enhancer.swift mac/Sources/CleanMyMic/StudioPolish.swift -o /tmp/cleanmymic-live-check
+swiftc -O mac/live/main.swift mac/Sources/CleanMyMic/Enhancer.swift mac/Sources/CleanMyMic/StudioPolish.swift mac/Sources/CleanMyMic/Recovery/*.swift -o /tmp/cleanmymic-live-check
 uv sync --locked
 uv run --locked python -m compileall -q model
 OMP_NUM_THREADS=2 uv run --locked model/dfn3_studio.py

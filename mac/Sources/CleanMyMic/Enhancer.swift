@@ -32,6 +32,8 @@ nonisolated final class Enhancer {
     var mix: Float = 1  // strength: 1 = the model's output, 0 = the raw input, time-aligned with it
     var preamp: InputPreamp  // Pipeline turns this on so quiet mics (-60 dBFS) never starve DFN3's running norms
     var polish = StudioPolish(enabled: false, limitPeaks: false)  // Pipeline turns peak limiting + optional polish on
+    private var recovery: QuietWords?
+    private var resumeHops = 0
     private var wasBypassed = false
     var buf = [Float](repeating: 0, count: win), tail = [Float](repeating: 0, count: hop), dry: [Float]
     let fwd = vDSP_DFT_zrop_CreateSetup(nil, vDSP_Length(win), .FORWARD)!
@@ -88,12 +90,21 @@ nonisolated final class Enhancer {
         return y
     }
 
+    /// Called by the worker, never by the UI or the device callback.
+    func setRecovery(_ resources: RecoveryResources?, discontinuity: Bool = false) {
+        if discontinuity || resources == nil || mix == 0 { recovery = nil }
+        if let resources, mix > 0, recovery == nil, QuietWords.supports(self) {
+            recovery = QuietWords(resources)
+        }
+    }
+
     /// 480 samples in, 480 out.
     func process(_ input: [Float]) throws -> [Float] {
         dry.append(contentsOf: input)  // unscaled raw input delayed by (1 + look) hops to match the model's output
         let raw = Array(dry.prefix(hop))
         dry.removeFirst(hop)
         if mix == 0 {
+            recovery = nil
             buf.removeFirst(hop)
             buf.append(contentsOf: input)
             wasBypassed = true
@@ -104,6 +115,8 @@ nonisolated final class Enhancer {
             tail = [Float](repeating: 0, count: hop)
             preamp.reset()
             polish.reset()
+            // Keep passing aligned dry audio until the fresh model has caught up.
+            resumeHops = look + 2
             wasBypassed = false
         }
         let (scaledInput, outGain) = preamp.scaleInput(input)
@@ -119,11 +132,12 @@ nonisolated final class Enhancer {
         }
         // Core ML hands its outputs (IOSurface-backed) out autoreleased: drained per frame, or a stream with no run
         // loop draining for it (the app's worker thread, file mode) runs out of IOSurfaces after a few minutes
-        let y = try autoreleasepool {
+        let estimate = try autoreleasepool {
             let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: state.merging(["x": x]) { $1 }))
             for name in state.keys { state[name] = out.featureValue(for: "\(name)_out")!.multiArrayValue! }
             return MLShapedArray<Float>(converting: out.featureValue(for: "y")!.multiArrayValue!).scalars
         }
+        let y = recovery?.process(re + im, estimate, engine: self) ?? estimate
         var yr = [Float](repeating: 0, count: bins), yi = yr
         for k in 0..<bins {
             let m = pow(hypot(y[k], y[bins + k]) + 1e-8, 1 / c - 1)
@@ -135,6 +149,11 @@ nonisolated final class Enhancer {
         var wet = (0..<hop).map { tail[$0] + frame[$0] }
         preamp.restoreOutput(&wet, outGain: outGain)
         polish.process(&wet)
+        if resumeHops > 0 {
+            resumeHops -= 1
+            if resumeHops > 0 { return raw }
+            return (0..<hop).map { raw[$0] + (wet[$0] - raw[$0]) * mix * Float($0) / Float(hop) }
+        }
         return mix == 1 ? wet : (0..<hop).map { mix * wet[$0] + (1 - mix) * raw[$0] }
     }
 

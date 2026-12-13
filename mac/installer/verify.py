@@ -113,6 +113,24 @@ def check_package(package):
                 assert "runtime" in signature.stderr
         models = list((root / APP / "Contents/Resources").glob("*.mlmodelc"))
         assert [model.name for model in models] == ["CleanMyMicStudio.mlmodelc"]
+        resources = root / APP / "Contents/Resources"
+        for line in (HERE.parent / "Sherpa/SHA256SUMS.txt").read_text().splitlines():
+            digest, name = line.split()
+            if name.endswith(".dylib"):  # Re-signed copies have a different digest.
+                library = root / APP / "Contents/Frameworks" / name
+                subprocess.run(
+                    ["lipo", str(library), "-verify_arch", "arm64"], check=True
+                )
+                subprocess.run(
+                    ["codesign", "--verify", "--strict", str(library)], check=True
+                )
+            elif name != "c-api.h":
+                assert (
+                    hashlib.sha256((resources / name).read_bytes()).hexdigest()
+                    == digest
+                )
+        assert (resources / "Notices/SOURCES.txt").is_file()
+        assert (resources / "THIRD_PARTY_NOTICES.md").is_file()
         manifest = json.loads((root / SUPPORT / "build.json").read_text())
         assert manifest["model"] == "CleanMyMic Studio"
         assert manifest["driver_revision"] == DRIVER_REV

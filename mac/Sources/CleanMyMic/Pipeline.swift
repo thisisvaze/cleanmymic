@@ -119,6 +119,8 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
     private let recorder: TakeRecorder?  // worker thread only; nil unless opt-in local take recording is enabled
     private let lock = NSLock()
     private var inFifo: [Float] = [], outFifo: [Float] = [], mix: Float, studioPolish: Bool, running = true, busy = 0.0, frames = 0
+    private var recovery: RecoveryResources?
+    private var discontinuity = false
     private var delivered = 0
     var samplesDelivered: Int { lock.withLock { delivered } }
     private let wake = DispatchSemaphore(value: 0)
@@ -248,12 +250,18 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
         }
         wake.signal()
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
-        let msg = "stopped input=\(input) output=\(output) frames=\(framesDone) delivered=\(samplesDelivered) stopMs=\(ms)"
+        let msg = "stopped input=\(input) output=\(output) frames=\(framesDone) delivered=\(samplesDelivered) msPerFrame=\(String(format: "%.2f", msPerFrame)) stopMs=\(ms)"
         if ms >= 250 { AppLog.shared.warn("pipeline", msg) } else { AppLog.shared.info("pipeline", msg) }
     }
 
     func setMix(_ m: Float) { lock.withLock { mix = m } }
     func setStudioPolish(_ enabled: Bool) { lock.withLock { studioPolish = enabled } }
+    func setRecovery(_ resources: RecoveryResources?) {
+        lock.withLock {
+            if recovery !== resources { discontinuity = true }
+            recovery = resources
+        }
+    }
 
     /// False once an engine has drifted to another device. Seen live: both fell back to the system defaults, so the
     /// app cleaned its own virtual mic and played into the headphones. Waits its turn behind any rewiring.
@@ -282,6 +290,10 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
         guard let unit = isMic ? mic.inputNode.audioUnit : out.outputNode.audioUnit else { throw AudioError.noInput }
         try setDevice(unit, isMic ? input : output)
         if isMic {
+            lock.withLock {
+                discontinuity = true
+                inFifo.removeAll(keepingCapacity: true)
+            }
             let f = mic.inputNode.inputFormat(forBus: 0)  // the device's format now; outputFormat can be stale after a change
             guard f.sampleRate > 0, f.channelCount > 0 else { throw AudioError.noInput }
             format = f
@@ -374,7 +386,7 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
                 let buf = UnsafeBufferPointer(start: ch0, count: Int(converted.frameLength))
                 lock.withLock {
                     inFifo.append(contentsOf: buf)
-                    if inFifo.count > Self.maxInQueued { inFifo.removeFirst(inFifo.count - Self.maxInQueued) }
+                    limitInputQueue()
                 }
             }
         } else {
@@ -384,16 +396,22 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
                 let buf = UnsafeBufferPointer(start: p, count: Int(count))
                 lock.withLock {
                     inFifo.append(contentsOf: buf)
-                    if inFifo.count > Self.maxInQueued { inFifo.removeFirst(inFifo.count - Self.maxInQueued) }
+                    limitInputQueue()
                 }
             } else {
                 lock.withLock {
                     for i in 0..<Int(count) { inFifo.append(p[i * n]) }  // the first channel
-                    if inFifo.count > Self.maxInQueued { inFifo.removeFirst(inFifo.count - Self.maxInQueued) }
+                    limitInputQueue()
                 }
             }
         }
         wake.signal()
+    }
+
+    private func limitInputQueue() {  // under lock
+        guard inFifo.count > Self.maxInQueued else { return }
+        inFifo.removeFirst(inFifo.count - Self.maxInQueued)
+        discontinuity = true
     }
 
     /// Output I/O thread: what is ready, silence if nothing is.
@@ -416,9 +434,10 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
         }
         while true {
             wake.wait()
-            while let (rawFrame, mix, polishOn, tap) = nextFrame() {
+            while let (rawFrame, mix, polishOn, tap, resources, gap) = nextFrame() {
                 enhancer.mix = mix
                 enhancer.polish.enabled = polishOn
+                enhancer.setRecovery(resources, discontinuity: gap)
                 var frame = rawFrame
                 if let aec = echoCanceler, let tap {
                     let ref = tap.pop(count: hop)
@@ -449,11 +468,11 @@ nonisolated final class Pipeline: @unchecked Sendable {  // shared with audio th
         }
     }
 
-    private func nextFrame() -> ([Float], Float, Bool, SystemAudioTap?)? {
+    private func nextFrame() -> ([Float], Float, Bool, SystemAudioTap?, RecoveryResources?, Bool)? {
         lock.withLock {
             guard running, inFifo.count >= hop else { return nil }
-            defer { inFifo.removeFirst(hop) }
-            return (Array(inFifo.prefix(hop)), mix, studioPolish, systemTap)
+            defer { inFifo.removeFirst(hop); discontinuity = false }
+            return (Array(inFifo.prefix(hop)), mix, studioPolish, systemTap, recovery, discontinuity)
         }
     }
 }

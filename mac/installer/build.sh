@@ -15,6 +15,7 @@ case "${1:-}" in
   *) echo "Usage: $0 [--unsigned]" >&2; exit 2 ;;
 esac
 python3 mac/installer/verify.py
+test -d models/Recovery || { echo 'Download and unpack the Recovery asset first (INSTALL.md).' >&2; exit 1; }
 ./mac/bundle.sh
 ./mac/driver/build.sh
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' mac/Info.plist)

@@ -63,19 +63,16 @@ final class Controller {
             pipeline?.setMix(mix)
             if oldValue != noiseRemoval {
                 AppLog.shared.info("app", "noiseRemoval=\(noiseRemoval)")
-                systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID, allowClaim: noiseRemoval)
                 if noiseRemoval && needsAttention { restart() }
             }
         }
     }
     let systemRouting = SystemInputRouting()
-    func setUseSystemInput(_ enabled: Bool) {
-        systemRouting.setEnabled(enabled, cleanupOn: noiseRemoval, preferredInputUID: inputUID)
-    }
-    func setAvoidBluetoothInput(_ enabled: Bool) {
-        devices = audioDevices()
-        systemRouting.setAvoidBluetoothInput(enabled, cleanupOn: noiseRemoval, preferredInputUID: inputUID)
-        if source() != cleaning { restart() }
+    var avoidBluetoothInput: Bool {
+        didSet {
+            defaults.set(avoidBluetoothInput, forKey: "avoidBluetoothInput")
+            if source() != cleaning { restart() }
+        }
     }
     var inputUID: String {  // "": automatic
         didSet {
@@ -84,15 +81,42 @@ final class Controller {
             let name = devices.first { $0.uid == inputUID }?.name
             defaults.set(name, forKey: "inputName")  // to name it while it's away
             AppLog.shared.info("routing", "selectedMic=\(inputUID.isEmpty ? "Automatic" : (name ?? inputUID))")
-            systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID)
-            restart()
+            if source(keepCurrent: false) != cleaning { restart() }
         }
     }
-    /// The chosen mic is disconnected (AirPods in their case): another one stands in until it's back.
+    /// If it reconnects during a call, wait for the next stream before changing the mic.
     var preferredMissing: Bool { !inputUID.isEmpty && !microphones.contains { $0.uid == inputUID } }
+    var usingFallback: Bool { !inputUID.isEmpty && microphones.first { $0.id == source() }?.uid != inputUID }
     var preferredName: String { defaults.string(forKey: "inputName") ?? "Your chosen microphone" }
     var strength: Double { didSet { defaults.set(strength, forKey: "strength"); pipeline?.setMix(mix) } }
     var studioPolish: Bool { didSet { defaults.set(studioPolish, forKey: "studioPolish"); pipeline?.setStudioPolish(studioPolish) } }
+    var quietWords: Bool {
+        didSet {
+            guard quietWords != oldValue else { return }
+            defaults.set(quietWords, forKey: "quietWords")
+            prepareRecovery()
+        }
+    }
+    private var preparation: Task<Void, Never>?
+    private var recovery: RecoveryResources?
+    private(set) var recoveryWarning: String?
+
+    private func prepareRecovery() {
+        preparation?.cancel()
+        recoveryWarning = nil
+        recovery = nil
+        pipeline?.setRecovery(nil)
+        guard quietWords else { return }
+        preparation = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let resources = await Matcher.load()
+            guard let self, !Task.isCancelled else { return }
+            recovery = resources
+            pipeline?.setRecovery(resources)
+            if resources == nil { recoveryWarning = "Quiet word recovery is unavailable. You can still use standard cleanup." }
+            AppLog.shared.info("app", "quietWordsReady=\(resources != nil)")
+        }
+    }
     /// Opt-in speaker echo cancellation using macOS Core Audio Process Taps (off by default so headphone users never get a System Audio prompt).
     var echoCancellation: Bool {
         didSet {
@@ -112,6 +136,7 @@ final class Controller {
     /// The test's own comparison: never changes `noiseRemoval`, which is what calls get.
     var testCleaned = true { didSet { pipeline?.setMix(mix) } }
     var devices = audioDevices()
+    private var lidClosed = macLidClosed()
     private(set) var headphones = defaultDevice(input: false)  // where a test plays: the system output
     private(set) var status = "Starting…" {
         didSet { startingSince = status == "Starting…" ? startingSince ?? Date() : nil }
@@ -131,9 +156,11 @@ final class Controller {
 
     init() {
         noiseRemoval = defaults.object(forKey: "enabled") as? Bool ?? true
+        avoidBluetoothInput = defaults.bool(forKey: "avoidBluetoothInput")
         inputUID = defaults.string(forKey: "input") ?? ""
         strength = defaults.object(forKey: "strength") as? Double ?? 1
         studioPolish = defaults.object(forKey: "studioPolish") as? Bool ?? false
+        quietWords = defaults.bool(forKey: "quietWords")
         echoCancellation = defaults.object(forKey: "echoCancellation") as? Bool ?? false
         let fallback = preferredDefaultModel(in: models)
         let saved = defaults.string(forKey: "model") ?? fallback
@@ -143,7 +170,7 @@ final class Controller {
         let defIn = devices.first { $0.id == defaultDevice(input: true) }
         let defOut = devices.first { $0.id == headphones }
         let micList = devices.filter(\.isMicrophoneSource).map { deviceSummary($0) }.joined(separator: ", ")
-        AppLog.shared.info("app", "launch v=\(version) model=\(model) enabled=\(noiseRemoval) polish=\(studioPolish) aec=\(echoCancellation) useSystemInput=\(systemRouting.enabled) avoidBT=\(systemRouting.avoidBluetoothInput) inputUID=\(inputUID.isEmpty ? "auto" : inputUID) defaultIn=\(deviceSummary(defIn)) defaultOut=\(deviceSummary(defOut)) mics=[\(micList)]")
+        AppLog.shared.info("app", "launch v=\(version) model=\(model) enabled=\(noiseRemoval) polish=\(studioPolish) aec=\(echoCancellation) useSystemInput=\(systemRouting.enabled) avoidBT=\(avoidBluetoothInput) defaultIn=\(deviceSummary(defIn)) defaultOut=\(deviceSummary(defOut)) mics=[\(micList)]")
         // Ask for the mic up front: the system prompt takes focus, which would close the menu panel mid-toggle.
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             Task { _ = await AVCaptureDevice.requestAccess(for: .audio) }
@@ -155,7 +182,9 @@ final class Controller {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 AppLog.shared.info("app", "willTerminate")
-                self?.systemRouting.update(cleanupOn: false, preferredInputUID: self?.inputUID, release: true)
+                self?.systemRouting.release()
+                self?.preparation?.cancel()
+                Matcher.shutDown()
                 AppLog.shared.flush()
             }
         }
@@ -163,10 +192,14 @@ final class Controller {
                                                           object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.woken() }
         }
-        systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID, allowClaim: true)
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.checkLid() }
+        }
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkStuck() }
         }
+        prepareRecovery()
         restart()
     }
 
@@ -187,11 +220,13 @@ final class Controller {
         defaults.set(Date(), forKey: "relaunched")
         let fresh = NSWorkspace.OpenConfiguration()
         fresh.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: fresh) { _, _ in exit(0) }
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: fresh) { _, _ in
+            Matcher.shutDown()
+            exit(0)
+        }
     }
 
     var needsAttention: Bool { !isRunning && !["Starting…", "Ready"].contains(status) }
-    var isSystemInput: Bool { devices.first { $0.id == defaultDevice(input: true) }?.uid == micUID }
     var menuBarSymbol: String {
         if !noiseRemoval { return "waveform.slash" }
         if needsAttention { return "exclamationmark.triangle" }
@@ -223,29 +258,28 @@ final class Controller {
     }
     private var mix: Float { (testing ? testCleaned : noiseRemoval) ? Float(strength) : 0 }
 
-    private func source() -> AudioDeviceID? {
-        if !inputUID.isEmpty, let chosen = devices.first(where: { $0.uid == inputUID && $0.isMicrophoneSource }) {
-            return chosen.id
-        }
+    private func source(keepCurrent: Bool = true) -> AudioDeviceID? {
         let system = devices.first { $0.id == defaultDevice(input: true) }?.uid
-        let candidates = [system, systemRouting.lastNonBluetoothUID, defaults.string(forKey: "restoreInput")]
-        if systemRouting.avoidBluetoothInput,
-           let id = nonBluetoothMicrophoneSource(candidates, in: devices) {
-            return id
-        }
-        return microphoneSource(candidates, in: devices)
+        return physicalSource(in: devices, preferred: inputUID, current: keepCurrent && isRunning ? cleaning : nil,
+                              candidates: [system, systemRouting.previousUID, systemRouting.lastNonBluetoothUID],
+                              avoidBluetooth: avoidBluetoothInput, lidClosed: lidClosed)
+    }
+
+    private func checkLid() {
+        if macLidClosed() != lidClosed { devicesChanged() }
     }
 
     private func woken() {
         AppLog.shared.info("app", "didWakeNotification")
         devices = audioDevices()
         headphones = defaultDevice(input: false)
-        systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID)
+        systemRouting.refresh()
         restart()
     }
 
     /// A device came or went: the mic in use, or the one we've been waiting for.
     private func devicesChanged() {
+        lidClosed = macLidClosed()
         devices = audioDevices()
         headphones = defaultDevice(input: false)
         let defIn = devices.first { $0.id == defaultDevice(input: true) }
@@ -256,7 +290,7 @@ final class Controller {
             lastDeviceSnapshot = snapshot
             AppLog.shared.info("routing", "devicesChanged \(snapshot)")
         }
-        systemRouting.update(cleanupOn: noiseRemoval, preferredInputUID: inputUID)
+        systemRouting.refresh()
         let nextSource = source()
         let nextDest = cleanMicOutput(in: devices)?.id
         let nextObserved = devices.first(where: { $0.uid == micUID })?.id
@@ -330,20 +364,25 @@ final class Controller {
 
     private func start(_ gen: Int, recovering: Bool) async {
         do {
+            lidClosed = macLidClosed()
             devices = audioDevices()
             guard let output = cleanMicOutput(in: devices), let mic = devices.first(where: { $0.uid == micUID }) else {
                 try observeMic(nil)
                 failed("Install the CleanMyMic virtual microphone to use it in calls.", gen)
                 return
             }
-            guard let input = source() else { failed("No microphone found.", gen); return }
+            try observeMic(mic.id)
+            destination = output.id
+            guard let input = source() else {
+                cleaning = nil
+                status = lidClosed ? "Mac lid closed. Open it or choose an external mic." : "No microphone found."
+                return
+            }
             guard let model = Bundle.main.url(forResource: model, withExtension: "mlmodelc") else {
                 failed(AudioError.noModel(modelDisplayName(self.model)).description, gen)
                 return
             }
-            try observeMic(mic.id)
             cleaning = input
-            destination = output.id
             consumerActive = try otherAppIsRecording(from: mic.id)
             if testing && (consumerActive || testBlocker != nil) { testing = false; return }  // didSet restarts
             guard consumerActive || testing else {
@@ -382,6 +421,8 @@ final class Controller {
             pipeline = p
             p.setMix(mix)
             p.setStudioPolish(studioPolish)
+            p.setRecovery(recovery)
+            AppLog.shared.info("mic", "quietWords=\(recovery != nil && mix > 0)")
             echoWarning = (aecOn && !p.echoTapActive)
                 ? "Couldn’t start speaker echo capture. Check System Audio Recording in System Settings."
                 : nil
@@ -390,6 +431,8 @@ final class Controller {
             status = testing ? "Testing" : "In use"
             while !Task.isCancelled {
                 try await Task.sleep(for: .seconds(3))
+                checkLid()
+                guard gen == generation else { return }
                 if !testing, let observedMic, try !otherAppIsRecording(from: observedMic) {
                     AppLog.shared.info("mic", "consumer gone on health poll; returning to Ready")
                     restart()
@@ -455,7 +498,7 @@ final class Controller {
         isRunning = false
         cleaning = nil  // the next device change tries again
         destination = nil
-        systemRouting.update(cleanupOn: false, preferredInputUID: inputUID, release: true)
+        systemRouting.release()
         startTask = Task {
             await previous?.value
             await Self.stop(old)

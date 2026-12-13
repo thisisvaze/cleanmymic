@@ -610,11 +610,11 @@ footer {
           A small macOS menu bar app that filters room echo, background noise, and nearby voices in Zoom, Meet, Teams, and OBS. Everything runs locally on Apple Silicon with no account.
         </p>
         <div class="cta-row">
-          <a class="btn" href="https://github.com/thisisvaze/cleanmymic/releases/latest/download/CleanMyMic-0.2.3-arm64.pkg">Download for Mac</a>
+          <a class="btn" href="https://github.com/thisisvaze/cleanmymic/releases/download/v0.3.0/CleanMyMic-0.3.0-arm64.pkg">Download for Mac</a>
           <a class="link-secondary" href="#hear">Hear samples</a>
         </div>
         <div class="hero-notes">
-          <p>Apple Silicon (M1+), macOS 15+. Free and open source (MIT), 13.9 MB notarized installer.</p>
+          <p>Apple Silicon (M1+), macOS 15+. Free and open source. Signed and notarized installer.</p>
           <p>Run the installer, restart once, then pick CleanMyMic as your mic. Turn off your call app's built-in noise suppression.</p>
         </div>
       </div>
@@ -676,15 +676,15 @@ footer {
           <ul class="cap-list">
             <li>
               <h3>Works in any app</h3>
-              <p>Adds a virtual microphone you select in Zoom, Meet, Teams, OBS, or dictation. Your real mic opens only while an app is actively reading from it.</p>
+              <p>Pick your real mic, then click Use as Mac input for apps set to System Default. The menu switch turns cleanup on and off without switching devices.</p>
             </li>
             <li>
               <h3>Optional voice polish</h3>
               <p>Adds gentle EQ, de-essing, and leveling after noise removal so a laptop mic sounds fuller, with no added delay.</p>
             </li>
             <li>
-              <h3>Keep Bluetooth headphones in high quality</h3>
-              <p>macOS switches AirPods into low-quality headset audio whenever an app opens their mic. Turn on the Bluetooth guard in Settings to keep input on your wired or Mac mic instead.</p>
+              <h3>Keep quiet words audible (beta)</h3>
+              <p>When your voice fades mid-sentence, CleanMyMic can compare it with the last few seconds of speech on your Mac. Try it in Settings. It can also bring up nearby voices.</p>
             </li>
             <li>
               <h3>Speaker echo cancellation</h3>
@@ -700,10 +700,10 @@ footer {
             <div><dt>Per 10 ms frame</dt><dd>0.60 ms</dd></div>
             <div><dt>Peak call memory</dt><dd>66 MB</dd></div>
             <div><dt>Latency</dt><dd>40 ms</dd></div>
-            <div><dt>App size</dt><dd>11.4 MB</dd></div>
+            <div><dt>App size</dt><dd>78 MB</dd></div>
             <div><dt>Network</dt><dd>None</dd></div>
           </dl>
-          <p class="spec-note">Measured on an M5 Pro (macOS 27.2). Native Swift app, no update checker or background network requests.</p>
+          <p class="spec-note">Processing and memory measured on an M5 Pro (macOS 27.2) with the 0.2.3 Studio pipeline. Optional quiet word recovery uses additional memory and CPU.</p>
         </div>
       </div>
     </section>
@@ -831,9 +831,9 @@ footer {
 
   <footer>
     <div class="foot">
-      <span>CleanMyMic v0.2.3 · MIT app &amp; weights, BlackHole virtual driver (GPL-3.0)</span>
+      <span>CleanMyMic v0.3.0 · MIT app, BlackHole virtual driver (GPL-3.0)</span>
       <div class="foot-links">
-        <a href="https://github.com/thisisvaze/cleanmymic/releases/tag/v0.2.3">Releases</a>
+        <a href="https://github.com/thisisvaze/cleanmymic/releases/tag/v0.3.0">Releases</a>
         <a href="https://github.com/thisisvaze/cleanmymic#build-it-yourself">Build from source</a>
         <a href="https://github.com/thisisvaze/cleanmymic/blob/main/INSTALL.md">Install &amp; uninstall</a>
         <a href="https://github.com/thisisvaze/cleanmymic">GitHub</a>
